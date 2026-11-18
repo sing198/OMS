@@ -77,7 +77,7 @@ func TestOrderTransaction(t *testing.T) {
 				mock.ExpectRollback()
 			} else {
 				mock.ExpectExec(`UPDATE "products" SET "stock_quantity"`).WithArgs(3, 1).WillReturnResult(sqlmock.NewResult(0, 1))
-				query := mock.ExpectQuery(`INSERT INTO "orders"`).WithArgs(1, 200.0, "pending", "", "buyer@example.com")
+				query := mock.ExpectQuery(`INSERT INTO "orders"`).WithArgs(1, 200.0, "pending", "", "buyer@example.com", sqlmock.AnyArg())
 				if scenario == "save_failure" {
 					query.WillReturnError(errors.New("write failed"))
 					mock.ExpectRollback()
@@ -234,4 +234,3 @@ func TestWebhookSignatureVerification(t *testing.T) {
 		t.Fatal("expected empty secret to fail")
 	}
 }
-

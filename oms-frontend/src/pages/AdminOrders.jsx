@@ -2,6 +2,20 @@ import { useState, useEffect, useCallback } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 
+const nextStatuses = {
+  pending: ['paid', 'shipped', 'delivered', 'cancelled'],
+  paid: ['shipped', 'delivered'],
+  shipped: ['delivered'],
+};
+
+const statusLabels = {
+  pending: 'Pending',
+  paid: 'Paid',
+  shipped: 'Shipped',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -18,31 +32,33 @@ export default function AdminOrders() {
   const itemsPerPage = 10;
   const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
-  const fetchOrders = useCallback(async (page, status, search) => {
+  const fetchOrders = useCallback((page, status, search, signal) => {
     const token = localStorage.getItem('token');
-    setLoading(true);
-    try {
-      let url = `${baseUrl}/orders?page=${page}&limit=${itemsPerPage}`;
-      if (status && status !== 'all') url += `&status=${encodeURIComponent(status)}`;
-      if (search && search.trim() !== '') url += `&search=${encodeURIComponent(search.trim())}`;
+    let url = `${baseUrl}/orders?page=${page}&limit=${itemsPerPage}`;
+    if (status && status !== 'all') url += `&status=${encodeURIComponent(status)}`;
+    if (search && search.trim() !== '') url += `&search=${encodeURIComponent(search.trim())}`;
 
-      const response = await axios.get(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setOrders(response.data.data || []);
-      setTotalPages(response.data.meta?.total_pages || 1);
-      setTotalItems(response.data.meta?.total || 0);
-      setTotalRevenue(response.data.meta?.total_revenue ?? 0);
-      setPendingCount(response.data.meta?.pending_count ?? 0);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงข้อมูลคำสั่งซื้อได้');
-      setLoading(false);
-    }
+    return axios.get(url, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }).then(({ data }) => {
+      if (signal?.aborted) return;
+      setOrders(data.data || []);
+      setTotalPages(data.meta?.total_pages || 1);
+      setTotalItems(data.meta?.total || 0);
+      setTotalRevenue(data.meta?.total_revenue ?? 0);
+      setPendingCount(data.meta?.pending_count ?? 0);
+    }).catch(() => {
+      if (!signal?.aborted) toast.error('ไม่สามารถดึงข้อมูลคำสั่งซื้อได้');
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    });
   }, [baseUrl]);
 
   useEffect(() => {
-    fetchOrders(currentPage, statusFilter, searchTerm);
+    const controller = new AbortController();
+    fetchOrders(currentPage, statusFilter, searchTerm, controller.signal);
+    return () => controller.abort();
   }, [currentPage, statusFilter, searchTerm, fetchOrders]);
 
   const handleStatusChange = async (id, newStatus) => {
@@ -55,16 +71,17 @@ export default function AdminOrders() {
       if (selectedOrder && selectedOrder.id === id && res.data?.order) {
         setSelectedOrder(res.data.order);
       }
-      fetchOrders(currentPage, statusFilter, searchTerm);
     } catch (error) {
       toast.error('อัปเดตไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: toastId });
+    } finally {
+      fetchOrders(currentPage, statusFilter, searchTerm);
     }
   };
 
   const handleExpireAbandonedOrders = async () => {
     const toastId = toast.loading('กำลังตรวจสอบออเดอร์ที่หมดเวลาและคืนสต็อก...');
     try {
-      const res = await axios.post(`${baseUrl}/admin/orders/expire-pending`, { max_age_minutes: 30 }, {
+      const res = await axios.post(`${baseUrl}/admin/orders/expire-pending`, {}, {
         headers: { Authorization: `Bearer ${localStorage.getItem('token')}` }
       });
       toast.success(`สำเร็จ! ยกเลิกและคืนสต็อก ${res.data.released_count || 0} รายการ`, { id: toastId });
@@ -83,7 +100,7 @@ export default function AdminOrders() {
             onClick={handleExpireAbandonedOrders}
             className="px-4 py-2.5 bg-amber-500/10 hover:bg-amber-500 text-amber-400 hover:text-black border border-amber-500/30 rounded-xl text-xs font-black uppercase tracking-wider transition-all flex items-center gap-2 w-max"
           >
-            ♻️ Expire Abandoned Orders (&gt;30m)
+            Expire overdue reservations
           </button>
         </div>
         
@@ -107,12 +124,12 @@ export default function AdminOrders() {
             type="text"
             value={searchTerm}
             placeholder="Search Order ID, User ID, or Delivery Email..."
-            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
+            onChange={(e) => { setLoading(true); setSearchTerm(e.target.value); setCurrentPage(1); }}
             className="flex-1 bg-[#161821] border border-gray-800 rounded-xl py-2.5 px-4 text-sm text-white focus:outline-none focus:border-rose-500"
           />
           <select
             value={statusFilter}
-            onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}
+            onChange={(e) => { setLoading(true); setStatusFilter(e.target.value); setCurrentPage(1); }}
             className="bg-[#161821] border border-gray-800 rounded-xl py-2.5 px-4 text-sm text-gray-300 focus:outline-none focus:border-rose-500"
           >
             <option value="all">All Status</option>
@@ -151,17 +168,16 @@ export default function AdminOrders() {
                     </td>
                     <td className="p-4 font-bold text-cyan-400">฿{(order.total_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</td>
                     <td className="p-4 text-center">
-                    <select value={order.status} onChange={(e) => handleStatusChange(order.id, e.target.value)} className={`border rounded px-2 py-1 text-xs font-bold uppercase ${
+                    <select value={order.status} disabled={!nextStatuses[order.status]} aria-label={`Status for order ${order.id}`} onChange={(e) => handleStatusChange(order.id, e.target.value)} className={`border rounded px-2 py-1 text-xs font-bold uppercase ${
                         order.status === 'paid' || order.status === 'delivered' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20' : 
                         order.status === 'pending' ? 'bg-amber-500/10 text-amber-400 border-amber-500/20' : 
                         order.status === 'cancelled' ? 'bg-rose-500/10 text-rose-500 border-rose-500/20' :
                         'bg-blue-500/10 text-blue-400 border-blue-500/20'
                     }`}>
-                        <option value="pending" className="bg-[#0b0c10] text-gray-300">Pending</option>
-                        <option value="paid" className="bg-[#0b0c10] text-gray-300">Paid (Auto-Key)</option>
-                        <option value="shipped" className="bg-[#0b0c10] text-gray-300">Shipped</option>
-                        <option value="delivered" className="bg-[#0b0c10] text-gray-300">Delivered</option>
-                        <option value="cancelled" className="bg-[#0b0c10] text-gray-300">Cancelled (Restore Stock)</option>
+                        <option value={order.status} className="bg-[#0b0c10] text-gray-300">{order.expired_at ? 'Expired' : (statusLabels[order.status] || order.status)}</option>
+                        {(nextStatuses[order.status] || []).map(status => (
+                          <option key={status} value={status} className="bg-[#0b0c10] text-gray-300">{statusLabels[status]}</option>
+                        ))}
                     </select>
                     </td>
                     <td className="p-4 flex justify-center gap-2">
@@ -180,13 +196,13 @@ export default function AdminOrders() {
             Total {totalItems} Orders
           </span>
           <div className="flex gap-2">
-            <button onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
+            <button onClick={() => { setLoading(true); setCurrentPage(prev => Math.max(prev - 1, 1)); }} disabled={currentPage === 1} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
               Previous
             </button>
             <div className="flex items-center px-4 text-sm font-black text-white">
               Page {currentPage} of {totalPages}
             </div>
-            <button onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
+            <button onClick={() => { setLoading(true); setCurrentPage(prev => Math.min(prev + 1, totalPages)); }} disabled={currentPage >= totalPages} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
               Next
             </button>
           </div>

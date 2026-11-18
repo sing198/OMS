@@ -1,14 +1,14 @@
 package main
 
 import (
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -40,7 +40,7 @@ func createOrderHandler(c *gin.Context) {
 		}
 		return
 	}
-	c.JSON(201, gin.H{"message": "สร้างคำสั่งซื้อแล้ว รอการตรวจสอบการชำระเงิน", "order_id": order.ID, "total_price": order.TotalPrice, "status": order.Status})
+	c.JSON(201, gin.H{"message": "สร้างคำสั่งซื้อแล้ว รอการตรวจสอบการชำระเงิน", "order_id": order.ID, "total_price": order.TotalPrice, "status": order.Status, "expires_at": order.ExpiresAt})
 }
 
 // Stock is reserved for pending orders. Lock in ID order to avoid deadlocks
@@ -104,6 +104,11 @@ func placeOrder(db *gorm.DB, userID int, req OrderRequest) (Order, error) {
 			}
 		}
 		order.TotalPrice = math.Round(order.TotalPrice*100) / 100
+		if _, valid := paymentAmountMinor(order.TotalPrice); !valid {
+			return &orderError{400, "ยอดรวมคำสั่งซื้อไม่ถูกต้อง"}
+		}
+		deadline := tx.NowFunc().Add(orderMaxAge())
+		order.ExpiresAt = &deadline
 		if err := tx.Create(&order).Error; err != nil {
 			return err
 		}
@@ -131,125 +136,192 @@ func generateGameKeys(count int) (string, error) {
 	return strings.Join(keys, ","), nil
 }
 
-// updateOrderStatus transitions an order safely inside a transaction:
-// - Transitioning to 'cancelled' from a non-cancelled state restores reserved product stock (locking products in ID order).
-// - Transitioning to 'paid', 'shipped', or 'delivered' generates and assigns digital game keys for any item missing keys.
+// orderMaxAge sets the reservation deadline for newly placed orders and for
+// older rows that predate the expires_at field.
+func orderMaxAge() time.Duration {
+	minutes, err := strconv.ParseInt(os.Getenv("ORDER_EXPIRY_MINUTES"), 10, 64)
+	if err != nil || minutes <= 0 || minutes > math.MaxInt64/int64(time.Minute) {
+		return 30 * time.Minute
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+func orderDeadline(order Order, maxAge time.Duration) time.Time {
+	if order.ExpiresAt != nil {
+		return *order.ExpiresAt
+	}
+	return order.CreatedAt.Add(maxAge)
+}
+
+func lockOrder(tx *gorm.DB, orderID int) (Order, error) {
+	var order Order
+	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, orderID).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return Order{}, &orderError{404, "ไม่พบคำสั่งซื้อ"}
+	}
+	return order, err
+}
+
+func paidOrder(status string) bool {
+	return status == "paid" || status == "shipped" || status == "delivered"
+}
+
 func updateOrderStatus(db *gorm.DB, orderID int, newStatus string) (Order, error) {
 	newStatus = strings.ToLower(strings.TrimSpace(newStatus))
-	validStatuses := map[string]bool{
-		"pending":   true,
-		"paid":      true,
-		"shipped":   true,
-		"delivered": true,
-		"cancelled": true,
-	}
-	if !validStatuses[newStatus] {
+	if newStatus != "pending" && newStatus != "cancelled" && !paidOrder(newStatus) {
 		return Order{}, &orderError{400, "สถานะคำสั่งซื้อไม่ถูกต้อง"}
 	}
-
-	var updatedOrder Order
+	var order Order
 	err := db.Transaction(func(tx *gorm.DB) error {
-		var order Order
-		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, orderID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return &orderError{404, "ไม่พบคำสั่งซื้อ"}
-			}
+		var err error
+		order, err = lockOrder(tx, orderID)
+		if err != nil {
 			return err
 		}
-
-		oldStatus := strings.ToLower(order.Status)
-		if oldStatus == newStatus {
-			updatedOrder = order
+		if order.Status == newStatus {
 			return nil
 		}
 
-		// Prevent un-cancelling an already cancelled order since stock was already released
-		if oldStatus == "cancelled" && newStatus != "cancelled" {
-			return &orderError{400, "ไม่สามารถเปลี่ยนสถานะคำสั่งซื้อที่ถูกยกเลิกไปแล้วได้"}
-		}
-
-		var items []OrderItem
-		if err := tx.Where("order_id = ?", order.ID).Order("id asc").Find(&items).Error; err != nil {
-			return err
-		}
-
-		if newStatus == "cancelled" && oldStatus != "cancelled" {
-			// Group quantities by product ID and lock products in ascending ID order to avoid deadlocks
-			qtyByProduct := make(map[int]int)
-			for _, item := range items {
-				qtyByProduct[item.ProductID] += item.Quantity
+		switch order.Status {
+		case "pending":
+			if paidOrder(newStatus) && !order.CreatedAt.IsZero() && !time.Now().Before(orderDeadline(order, orderMaxAge())) {
+				return &orderError{409, "หมดเวลาจองสินค้าแล้ว"}
 			}
-			pids := make([]int, 0, len(qtyByProduct))
-			for pid := range qtyByProduct {
-				pids = append(pids, pid)
+		case "paid":
+			if newStatus != "shipped" && newStatus != "delivered" {
+				return &orderError{409, "ไม่สามารถเปลี่ยนคำสั่งซื้อที่ชำระแล้วกลับไปรอชำระหรือยกเลิกได้"}
 			}
-			sort.Ints(pids)
-
-			for _, pid := range pids {
-				var prod Product
-				if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&prod, pid).Error; err != nil {
-					if errors.Is(err, gorm.ErrRecordNotFound) {
-						continue
-					}
-					return err
-				}
-				if err := tx.Model(&prod).Update("stock_quantity", prod.StockQuantity+qtyByProduct[pid]).Error; err != nil {
-					return err
-				}
+		case "shipped":
+			if newStatus != "delivered" {
+				return &orderError{409, "ไม่สามารถเปลี่ยนคำสั่งซื้อเป็นสถานะก่อนหน้าได้"}
 			}
+		default:
+			return &orderError{409, "ไม่สามารถเปลี่ยนสถานะคำสั่งซื้อที่ปิดแล้วได้"}
 		}
 
-		if newStatus == "paid" || newStatus == "shipped" || newStatus == "delivered" {
-			for i := range items {
-				if strings.TrimSpace(items[i].GameKeys) == "" {
-					keys, err := generateGameKeys(items[i].Quantity)
-					if err != nil {
-						return err
-					}
-					items[i].GameKeys = keys
-					if err := tx.Model(&OrderItem{}).Where("id = ?", items[i].ID).Update("game_keys", keys).Error; err != nil {
-						return err
-					}
-				}
-			}
-		}
-
-		if err := tx.Model(&order).Update("status", newStatus).Error; err != nil {
-			return err
-		}
-		order.Status = newStatus
-		order.Items = items
-		updatedOrder = order
-		return nil
+		return transitionLockedOrder(tx, &order, newStatus, nil)
 	})
-	return updatedOrder, err
+	return order, err
 }
 
-// releaseExpiredPendingOrders finds pending orders older than maxAge, cancels them, and restores stock.
+func cancelPendingOrder(db *gorm.DB, orderID, userID int, isAdmin bool) (Order, error) {
+	var order Order
+	err := db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		order, err = lockOrder(tx, orderID)
+		if err != nil {
+			return err
+		}
+		if order.UserID != userID && !isAdmin {
+			return &orderError{403, "ไม่มีสิทธิ์ยกเลิกคำสั่งซื้อนี้"}
+		}
+		if order.Status == "cancelled" {
+			return nil
+		}
+		if order.Status != "pending" {
+			return &orderError{409, "สามารถยกเลิกได้เฉพาะคำสั่งซื้อที่รอชำระเงินเท่านั้น"}
+		}
+
+		return transitionLockedOrder(tx, &order, "cancelled", nil)
+	})
+	return order, err
+}
+
+// transitionLockedOrder applies a validated transition while holding the order
+// row lock. Key issuance and stock updates commit with the status transition.
+func transitionLockedOrder(tx *gorm.DB, order *Order, status string, expiredAt *time.Time) error {
+	var items []OrderItem
+	if err := tx.Where("order_id = ?", order.ID).Order("id asc").Find(&items).Error; err != nil {
+		return err
+	}
+
+	if status == "cancelled" {
+		if err := restoreReservedStock(tx, items); err != nil {
+			return err
+		}
+	} else if paidOrder(status) {
+		for i := range items {
+			if strings.TrimSpace(items[i].GameKeys) != "" {
+				continue
+			}
+			keys, err := generateGameKeys(items[i].Quantity)
+			if err != nil {
+				return err
+			}
+			if err := tx.Model(&items[i]).Update("game_keys", keys).Error; err != nil {
+				return err
+			}
+		}
+	}
+
+	updates := map[string]any{"status": status}
+	if expiredAt != nil {
+		updates["expired_at"] = expiredAt
+	}
+	if err := tx.Model(order).Updates(updates).Error; err != nil {
+		return err
+	}
+	order.Items = items
+	return nil
+}
+
+func restoreReservedStock(tx *gorm.DB, items []OrderItem) error {
+	quantities := make(map[int]int)
+	for _, item := range items {
+		quantities[item.ProductID] += item.Quantity
+	}
+	productIDs := make([]int, 0, len(quantities))
+	for id := range quantities {
+		productIDs = append(productIDs, id)
+	}
+	sort.Ints(productIDs)
+
+	for _, id := range productIDs {
+		var product Product
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&product, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				continue
+			}
+			return err
+		}
+		if err := tx.Model(&product).Update("stock_quantity", product.StockQuantity+quantities[id]).Error; err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func releaseExpiredPendingOrders(db *gorm.DB, maxAge time.Duration) (int, error) {
-	cutoff := time.Now().Add(-maxAge)
-	var expiredOrders []Order
-	if err := db.Where("status = ? AND created_at < ?", "pending", cutoff).Find(&expiredOrders).Error; err != nil {
+	now := time.Now()
+	var orderIDs []int
+	if err := db.Model(&Order{}).
+		Where("status = ? AND (expires_at <= ? OR (expires_at IS NULL AND created_at <= ?))", "pending", now, now.Add(-maxAge)).
+		Order("id asc").
+		Pluck("id", &orderIDs).Error; err != nil {
 		return 0, err
 	}
+
 	released := 0
-	for _, ord := range expiredOrders {
-		if _, err := updateOrderStatus(db, ord.ID, "cancelled"); err == nil {
+	var releaseErr error
+	for _, id := range orderIDs {
+		didRelease := false
+		err := db.Transaction(func(tx *gorm.DB) error {
+			order, err := lockOrder(tx, id)
+			if err != nil {
+				return err
+			}
+			// Another worker, a cancellation, or payment may have won the lock.
+			if order.Status != "pending" || now.Before(orderDeadline(order, maxAge)) {
+				return nil
+			}
+			didRelease = true
+			return transitionLockedOrder(tx, &order, "cancelled", &now)
+		})
+		if err != nil {
+			releaseErr = errors.Join(releaseErr, fmt.Errorf("expire order %d: %w", id, err))
+		} else if didRelease {
 			released++
 		}
 	}
-	return released, nil
+	return released, releaseErr
 }
-
-// verifyWebhookSignature verifies an HMAC-SHA256 webhook signature against the given secret.
-func verifyWebhookSignature(payload []byte, signatureHeader string, secret string) bool {
-	if secret == "" || signatureHeader == "" {
-		return false
-	}
-	sig := strings.TrimPrefix(strings.TrimSpace(signatureHeader), "sha256=")
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(payload)
-	expectedMAC := hex.EncodeToString(mac.Sum(nil))
-	return hmac.Equal([]byte(strings.ToLower(sig)), []byte(strings.ToLower(expectedMAC)))
-}
-

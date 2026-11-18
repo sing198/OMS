@@ -1,6 +1,6 @@
 package main
 
-// Integration tests for placeOrder against a real PostgreSQL database.
+// Integration tests for checkout and payment against a real PostgreSQL database.
 //
 // They run only when TEST_DATABASE_URL is set, and the database name must
 // contain "test" because every test truncates the tables it uses:
@@ -52,10 +52,10 @@ func integrationDB(t *testing.T) *gorm.DB {
 	sqlDB.SetMaxOpenConns(25)
 	t.Cleanup(func() { sqlDB.Close() })
 
-	if err := db.AutoMigrate(&User{}, &Category{}, &Tag{}, &Product{}, &Order{}, &OrderItem{}, &Coupon{}); err != nil {
+	if err := db.AutoMigrate(&User{}, &Category{}, &Tag{}, &Product{}, &Order{}, &OrderItem{}, &Coupon{}, &PaymentEvent{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.Exec("TRUNCATE order_items, orders, product_tags, products, categories, coupons RESTART IDENTITY CASCADE").Error; err != nil {
+	if err := db.Exec("TRUNCATE payment_events, order_items, orders, product_tags, products, categories, coupons RESTART IDENTITY CASCADE").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Create(&Category{ID: 1, Name: "Action"}).Error; err != nil {
@@ -251,8 +251,12 @@ func TestIntegrationKeyDeliveryAndExpiredPendingOrderStockRestore(t *testing.T) 
 		t.Fatalf("expected 2 delivered game keys on paid order, got %+v", paidOrd)
 	}
 
-	// Age ord2 by 1 hour and run expiry job -> should cancel ord2 and restore 2 stock (1 -> 3)
-	if err := db.Model(&Order{}).Where("id = ?", ord2.ID).Update("created_at", time.Now().Add(-time.Hour)).Error; err != nil {
+	// Simulate an old order without an explicit deadline. The worker should
+	// fall back to its creation date and restore 2 stock (1 -> 3).
+	if err := db.Model(&Order{}).Where("id = ?", ord2.ID).Updates(map[string]any{
+		"created_at": time.Now().Add(-time.Hour),
+		"expires_at": nil,
+	}).Error; err != nil {
 		t.Fatal(err)
 	}
 	released, err := releaseExpiredPendingOrders(db, 30*time.Minute)
@@ -266,4 +270,3 @@ func TestIntegrationKeyDeliveryAndExpiredPendingOrderStockRestore(t *testing.T) 
 		t.Fatalf("stock after expiring ord2 = %d, want 3", s)
 	}
 }
-

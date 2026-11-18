@@ -10,7 +10,7 @@ DGKeys is a full-stack digital game key storefront with a React frontend, a Go (
 
 Customers can browse games, keep a cart, apply coupons, and view their orders and delivered game keys. Admins can manage products, upload images, update order statuses, expire abandoned pending orders, and suspend accounts. Super admins can also change user roles and read the admin activity log. The interface includes Thai and English translations.
 
-Checkout supports both **Instant Payment Simulation** (which immediately confirms payment and generates unique `DGK-XXXX-XXXX-XXXX-XXXX` digital activation keys) and **Reserve & Pay Later** (which reserves stock for 30 minutes). An HMAC-SHA256 verified `/webhooks/payment` endpoint is also included for external payment gateway callbacks, along with an automated background job that releases stock from abandoned pending orders.
+Checkout supports **Reserve & Pay Later** and an opt-in **sandbox payment**. The sandbox sends a signed payment event and delivers generated demo keys in My Orders. Pending reservations expire after 30 minutes by default, and a background job releases their stock. The sandbox uses simulated payments and demo keys.
 
 ## Running locally
 
@@ -60,12 +60,37 @@ Open `http://localhost:5173`. The frontend uses `VITE_API_URL` from `.env`, whic
 
 New accounts have the `customer` role. To try the admin pages, register an account and change that account's role to `superadmin` directly in your development database. There is no seeded admin account.
 
+## Sandbox payment demo
+
+1. In the backend `.env`, set `PAYMENT_SANDBOX=true` and use a separate `WEBHOOK_SECRET` generated with `openssl rand -hex 32`. Restart the backend. Use a development database with a product that has stock.
+2. Sign in as a customer, add a product, and choose **Test payment** at checkout. My Orders shows the demo keys after payment. **Reserve & Pay Later** lets you try the same payment from a pending order.
+3. To demonstrate webhook retries, create a fresh **Reserve & Pay Later** order. Start with its order ID and its server-calculated total in satang (for example 149.00 THB is 14900 satang). Set `WEBHOOK_SECRET` in the shell to the same local sandbox secret as the API. Send the exact same signed payload three times before the reservation expires:
+
+   ```bash
+   order_id=123
+   amount_minor=14900
+   payload=$(printf '{"event_id":"demo-replay-%s","order_id":%s,"amount_minor":%s,"currency":"THB","status":"paid"}' "$order_id" "$order_id" "$amount_minor")
+   signature=$(printf '%s' "$payload" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" | awk '{print $NF}')
+   for attempt in 1 2 3; do
+     curl --fail-with-body -sS http://localhost:8080/webhooks/payment \
+       -H 'Content-Type: application/json' \
+       -H "X-Webhook-Signature: sha256=$signature" \
+       --data-binary "$payload"
+     printf '\n'
+   done
+   ```
+
+   The first response shows `outcome: fulfilled` and `duplicate: false`. The next two report `duplicate: true`. My Orders shows the same keys after each delivery and the stock stays at the quantity reserved at checkout.
+4. For the expiry demo, set `ORDER_EXPIRY_MINUTES=1`, restart, and create another pending order. Leave it unpaid. After the reservation deadline, the next worker sweep cancels it and returns its stock. A signed payment arriving after the deadline cannot issue keys.
+
 ## Code layout
 
 - `oms-backend/main.go` — models, authentication, and most API routes.
 - `oms-backend/orders.go` — order validation, pricing, and stock reservation.
+- `oms-backend/payments.go` — signed sandbox payments, event deduplication, and automatic fulfillment.
 - `oms-backend/security_test.go` — authentication and order unit/regression tests.
 - `oms-backend/checkout_integration_test.go` — concurrent PostgreSQL checkout integration tests (50-buyer race for the last key, oversell prevention, opposite-order cart deadlock prevention, and multi-item rollback).
+- `oms-backend/payment_integration_test.go` — signed webhook retries, order ownership, and payment racing with expiry on PostgreSQL.
 - `oms-frontend/src/pages/` — storefront and admin pages.
 - `oms-frontend/src/locales/` — Thai and English translation files.
 - `screenshots/` — screenshots of the application.
@@ -85,7 +110,7 @@ go test -race ./...
 go vet ./...
 ```
 
-The automated test suite covers invalid quantities, unavailable stock, transaction failures, account permission enforcement, and real PostgreSQL concurrency (`TEST_DATABASE_URL="postgres://.../oms_test?sslmode=disable" go test -race -v ./...`), which runs automatically on every push in [GitHub Actions CI](.github/workflows/backend-ci.yml).
+The automated test suite covers invalid quantities, unavailable stock, transaction failures, and account permission enforcement. The PostgreSQL suite covers concurrent checkout, three deliveries of a signed payment event, and expiry racing with payment. Run it with `TEST_DATABASE_URL="postgres://.../oms_test?sslmode=disable" go test -race -count=1 -v ./...`. [GitHub Actions CI](.github/workflows/backend-ci.yml) runs these checks on pull requests and pushes to `main` or `codex/` branches.
 
 From `oms-frontend/`:
 
@@ -99,8 +124,8 @@ Both the production frontend bundle (`npm run build`) and backend test suite (`g
 ## Key Features
 
 - **Concurrent-Safe Stock Reservation & Automatic Rollback** — Row-level `FOR UPDATE` locking in deterministic product ID order prevents overselling and deadlocks under high concurrency.
-- **Instant Digital Key Delivery & Webhook Verification** — Orders transitioning to `paid` (via instant checkout, customer payment, admin confirmation, or HMAC-SHA256 verified `POST /webhooks/payment`) automatically generate and attach digital activation keys (`DGK-XXXX-XXXX-XXXX-XXXX`) to each order item.
-- **Scheduled Pending Order Expiry & Stock Restoration** — A background worker automatically cancels abandoned `pending` orders older than `ORDER_EXPIRY_MINUTES` (default 30 minutes) and restores reserved product stock safely inside a transaction.
+- **Sandbox payments and demo key delivery** — The app verifies the HMAC signature, order total, and currency. It records the event and delivers keys in one transaction. Retries use the stored outcome, and buyers see their keys in My Orders.
+- **Scheduled reservation expiry** — Payment and expiry lock the same order row. Expiry releases stock once, and a paid order keeps its reservation.
 
 ## Screenshots
 

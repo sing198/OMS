@@ -1,84 +1,108 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import Navbar from './Navbar';
 import { useTranslation } from 'react-i18next';
+import useSandboxPayment from '../useSandboxPayment';
+
+const itemsPerPage = 10;
+const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
 
 export default function MyOrders() {
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [processingOrderId, setProcessingOrderId] = useState(null);
+  const [processing, setProcessing] = useState(false);
+  const actionInFlight = useRef(false);
   const navigate = useNavigate();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const paymentAvailability = useSandboxPayment();
+  const sandboxEnabled = paymentAvailability === 'enabled';
   
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
-  const itemsPerPage = 10;
-  const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
-
-  const fetchMyOrders = useCallback(async (token, page) => {
-    try {
-      const response = await axios.get(`${baseUrl}/orders?page=${page}&limit=${itemsPerPage}`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setOrders(response.data.data || []);
-      setTotalPages(response.data.meta?.total_pages || 1);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงข้อมูลประวัติการสั่งซื้อได้');
-      setLoading(false);
-    }
-  }, [baseUrl]);
+  const fetchMyOrders = useCallback((token, page, signal) => {
+    return axios.get(`${baseUrl}/orders?page=${page}&limit=${itemsPerPage}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }).then(({ data }) => {
+      if (signal?.aborted) return;
+      setOrders(data.data || []);
+      setTotalPages(data.meta?.total_pages || 1);
+    }).catch(() => {
+      if (!signal?.aborted) toast.error(t('orders_load_failed'));
+    }).finally(() => {
+      if (!signal?.aborted) setLoading(false);
+    });
+  }, [t]);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
     if (!token) {
-      toast.error('กรุณาเข้าสู่ระบบก่อน');
+      toast.error(t('sign_in_to_view_orders'));
       navigate('/');
       return;
     }
-    fetchMyOrders(token, currentPage);
-  }, [currentPage, navigate, fetchMyOrders]);
+    const controller = new AbortController();
+    fetchMyOrders(token, currentPage, controller.signal);
+    return () => controller.abort();
+  }, [currentPage, navigate, fetchMyOrders, t]);
 
   const handlePayNow = async (orderId) => {
+    if (!sandboxEnabled || actionInFlight.current) return;
+    actionInFlight.current = true;
     const token = localStorage.getItem('token');
-    setProcessingOrderId(orderId);
-    const toastId = toast.loading('กำลังยืนยันการชำระเงินและออกคีย์เกม...');
+    setProcessing(true);
+    const toastId = toast.loading(t('confirming_sandbox_payment'));
     try {
-      await axios.post(`${baseUrl}/orders/${orderId}/pay`, {}, {
+      const { data } = await axios.post(`${baseUrl}/orders/${orderId}/pay`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('ชำระเงินสำเร็จ! รับคีย์เกมดิจิทัลด้านล่างได้เลย 🔑', { id: toastId });
-      fetchMyOrders(token, currentPage);
+      if (['fulfilled', 'already_paid'].includes(data.outcome)) {
+        toast.success(t('sandbox_payment_confirmed'), { id: toastId });
+      } else {
+        toast.error(t('sandbox_payment_unconfirmed'), { id: toastId });
+      }
     } catch (error) {
-      toast.error('ชำระเงินไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: toastId });
+      const outcome = error.response?.data?.outcome;
+      const message = outcome === 'expired' || outcome === 'cancelled'
+        ? t(`sandbox_payment_${outcome}`)
+        : t('sandbox_payment_unconfirmed');
+      toast.error(message, { id: toastId });
     } finally {
-      setProcessingOrderId(null);
+      await fetchMyOrders(token, currentPage);
+      actionInFlight.current = false;
+      setProcessing(false);
     }
   };
 
   const handleCancelOrder = async (orderId) => {
-    if (!window.confirm(`คุณต้องการยกเลิกคำสั่งซื้อ #${orderId} และคืนสต็อกสินค้าใช่หรือไม่?`)) return;
+    if (actionInFlight.current || !window.confirm(t('cancel_order_confirmation', { id: orderId }))) return;
+    actionInFlight.current = true;
     const token = localStorage.getItem('token');
-    setProcessingOrderId(orderId);
-    const toastId = toast.loading('กำลังยกเลิกคำสั่งซื้อ...');
+    setProcessing(true);
+    const toastId = toast.loading(t('cancelling_order'));
     try {
       await axios.post(`${baseUrl}/orders/${orderId}/cancel`, {}, {
         headers: { Authorization: `Bearer ${token}` }
       });
-      toast.success('ยกเลิกคำสั่งซื้อและคืนสต็อกเรียบร้อยแล้ว', { id: toastId });
-      fetchMyOrders(token, currentPage);
-    } catch (error) {
-      toast.error('ยกเลิกไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: toastId });
+      toast.success(t('order_cancelled'), { id: toastId });
+    } catch {
+      toast.error(t('order_cancellation_failed'), { id: toastId });
     } finally {
-      setProcessingOrderId(null);
+      await fetchMyOrders(token, currentPage);
+      actionInFlight.current = false;
+      setProcessing(false);
     }
   };
 
-  const copyKey = (key) => {
-    navigator.clipboard.writeText(key);
-    toast.success(`${t('copied')} (${key})`);
+  const copyKey = async (key) => {
+    try {
+      await navigator.clipboard.writeText(key);
+      toast.success(t('copied'));
+    } catch {
+      toast.error(t('key_copy_failed'));
+    }
   };
 
   const getStatusColor = (status) => {
@@ -88,6 +112,7 @@ export default function MyOrders() {
       case 'shipped':
         return 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
       case 'pending': return 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+      case 'expired':
       case 'cancelled': return 'bg-rose-500/10 text-rose-500 border-rose-500/20';
       default: return 'bg-blue-500/10 text-blue-400 border-blue-500/20';
     }
@@ -110,8 +135,12 @@ export default function MyOrders() {
             </div>
           ) : (
             orders.map(order => {
-              const isPending = order.status?.toLowerCase() === 'pending';
-              const isPaidOrDelivered = ['paid', 'shipped', 'delivered'].includes(order.status?.toLowerCase());
+              const status = order.expired_at ? 'expired' : order.status?.toLowerCase();
+              const isPending = status === 'pending';
+              const isPaidOrDelivered = ['paid', 'shipped', 'delivered'].includes(status);
+              const deadline = order.expires_at
+                ? new Date(order.expires_at).toLocaleString(i18n.resolvedLanguage)
+                : null;
 
               return (
                 <div key={order.id} className="bg-[#161821] rounded-2xl border border-gray-800 overflow-hidden shadow-lg transition-all">
@@ -119,39 +148,48 @@ export default function MyOrders() {
                   <div className="bg-[#12141c] p-4 sm:px-6 sm:py-4 border-b border-gray-800 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
                     <div>
                       <div className="flex items-center gap-3">
-                        <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">Order</span>
+                        <span className="text-xs text-gray-500 font-bold uppercase tracking-wider">{t('order_label')}</span>
                         <h3 className="font-black text-white text-lg">#{order.id}</h3>
-                        <span className={`inline-block px-3 py-0.5 rounded-full text-[10px] font-black border uppercase ${getStatusColor(order.status)}`}>
-                          {order.status}
+                        <span className={`inline-block px-3 py-0.5 rounded-full text-[10px] font-black border uppercase ${getStatusColor(status)}`}>
+                          {t(`order_status_${status}`, { defaultValue: status })}
                         </span>
                       </div>
                       <span className="text-xs text-gray-500 font-bold block mt-1">
-                        Date: {new Date(order.created_at).toLocaleString()} {order.delivery_email ? `• Email: ${order.delivery_email}` : ''}
+                        {new Date(order.created_at).toLocaleString(i18n.resolvedLanguage)} {order.delivery_email ? `• ${order.delivery_email}` : ''}
                       </span>
+                      {isPending && deadline && (
+                        <p className="text-xs text-amber-400 mt-2">{t('reservation_deadline', { time: deadline })}</p>
+                      )}
+                      {status === 'expired' && (
+                        <p className="text-xs text-gray-400 mt-2">{t('sandbox_payment_expired')}</p>
+                      )}
                     </div>
                     <div className="flex flex-col sm:items-end gap-2">
                       <div>
-                        <span className="text-xs text-gray-500 font-bold uppercase tracking-wider mr-2">Total:</span>
+                        <span className="text-xs text-gray-500 font-bold uppercase tracking-wider mr-2">{t('total')}</span>
                         <span className="font-black text-cyan-400 text-xl">฿{(order.total_price || 0).toLocaleString(undefined, { minimumFractionDigits: 2 })}</span>
                       </div>
 
                       {isPending && (
-                        <div className="flex gap-2 mt-1">
+                        <div className="flex flex-wrap gap-2 mt-1">
                           <button
                             onClick={() => handlePayNow(order.id)}
-                            disabled={processingOrderId === order.id}
+                            disabled={!sandboxEnabled || processing}
                             className="px-4 py-1.5 bg-emerald-500 hover:bg-emerald-400 text-black text-xs font-black rounded-lg transition-colors disabled:opacity-50"
                           >
-                            ⚡ {t('pay_now')}
+                            {t('pay_now')}
                           </button>
                           <button
                             onClick={() => handleCancelOrder(order.id)}
-                            disabled={processingOrderId === order.id}
+                            disabled={processing}
                             className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/20 text-xs font-bold rounded-lg transition-colors disabled:opacity-50"
                           >
                             {t('cancel_order')}
                           </button>
                         </div>
+                      )}
+                      {isPending && !sandboxEnabled && (
+                        <p className="text-xs text-gray-400">{t(`sandbox_availability_${paymentAvailability}`)}</p>
                       )}
                     </div>
                   </div>
@@ -200,11 +238,6 @@ export default function MyOrders() {
                             </div>
                           )}
 
-                          {isPending && (
-                            <div className="pt-2 border-t border-gray-800/60 text-xs text-amber-400/90 flex items-center gap-2">
-                              <span>⏳</span> {t('awaiting_payment_keys')}
-                            </div>
-                          )}
                         </div>
                       );
                     })}
@@ -218,13 +251,13 @@ export default function MyOrders() {
 
         {totalPages > 1 && (
           <div className="flex justify-between items-center mt-10">
-            <button onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1} className="px-5 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-xl text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-40 transition-all">
+            <button onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1 || processing} className="px-5 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-xl text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-40 transition-all">
               Previous
             </button>
             <div className="text-sm font-black text-gray-400">
               Page <span className="text-white">{currentPage}</span> of {totalPages}
             </div>
-            <button onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages} className="px-5 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-xl text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-40 transition-all">
+            <button onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages || processing} className="px-5 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-xl text-gray-400 hover:text-white hover:bg-gray-800 disabled:opacity-40 transition-all">
               Next
             </button>
           </div>

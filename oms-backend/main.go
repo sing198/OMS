@@ -65,6 +65,8 @@ type Order struct {
 	CouponUsed    string      `json:"coupon_used"`
 	DeliveryEmail string      `json:"delivery_email"`
 	CreatedAt     time.Time   `json:"created_at" gorm:"default:CURRENT_TIMESTAMP"`
+	ExpiresAt     *time.Time  `json:"expires_at,omitempty"`
+	ExpiredAt     *time.Time  `json:"expired_at,omitempty" gorm:"default:null"`
 }
 
 type OrderItem struct {
@@ -250,6 +252,10 @@ func main() {
 	if len(os.Getenv("JWT_SECRET")) < 32 {
 		log.Fatal("JWT_SECRET must contain at least 32 bytes; generate a random secret before starting")
 	}
+	payments, err := loadPaymentConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
 	dsn := os.Getenv("DATABASE_URL")
 	DB, err = gorm.Open(postgres.Open(dsn), &gorm.Config{})
 	if err != nil {
@@ -258,26 +264,25 @@ func main() {
 	fmt.Println("✅ Successfully connected to Supabase PostgreSQL!")
 
 	// เพิ่ม Models ใหม่ลงใน AutoMigrate
-	if err := DB.AutoMigrate(&User{}, &Category{}, &Tag{}, &Product{}, &Order{}, &OrderItem{}, &Coupon{}, &AdminLog{}); err != nil {
+	if err := DB.AutoMigrate(&User{}, &Category{}, &Tag{}, &Product{}, &Order{}, &OrderItem{}, &Coupon{}, &AdminLog{}, &PaymentEvent{}); err != nil {
 		log.Fatal("Failed to migrate database: ", err)
 	}
 
 	// 🔄 Background Job: คืนสต็อกจากออเดอร์ที่ค้างสถานะ pending เกินเวลาที่กำหนด (ค่าเริ่มต้น 30 นาที)
-	expiryMinutes := 30
-	if envMin := os.Getenv("ORDER_EXPIRY_MINUTES"); envMin != "" {
-		if parsed, err := strconv.Atoi(envMin); err == nil && parsed > 0 {
-			expiryMinutes = parsed
-		}
-	}
-	go func(maxAge time.Duration) {
-		ticker := time.NewTicker(1 * time.Minute)
+	go func() {
+		ticker := time.NewTicker(time.Minute)
 		defer ticker.Stop()
-		for range ticker.C {
-			if released, err := releaseExpiredPendingOrders(DB, maxAge); err == nil && released > 0 {
-				fmt.Printf("♻️ Auto-expired %d abandoned pending order(s) and restored stock\n", released)
+		for {
+			released, err := releaseExpiredPendingOrders(DB, payments.maxAge)
+			if err != nil {
+				log.Printf("Pending order expiry failed: %v", err)
 			}
+			if released > 0 {
+				log.Printf("Expired %d pending order(s) and restored stock", released)
+			}
+			<-ticker.C
 		}
-	}(time.Duration(expiryMinutes) * time.Minute)
+	}()
 
 	// สร้างแฟ้มอัปโหลดรูปภาพถ้ายังไม่มี
 	if _, err := os.Stat("uploads"); os.IsNotExist(err) {
@@ -470,43 +475,10 @@ func main() {
 		c.JSON(200, tags)
 	})
 
-	// 💳 [NEW] Payment Gateway Webhook Verification & Automatic Key Delivery
-	r.POST("/webhooks/payment", func(c *gin.Context) {
-		webhookSecret := os.Getenv("WEBHOOK_SECRET")
-		if webhookSecret == "" {
-			webhookSecret = os.Getenv("JWT_SECRET")
-		}
-		signature := c.GetHeader("X-Webhook-Signature")
-		bodyBytes, err := c.GetRawData()
-		if err != nil || !verifyWebhookSignature(bodyBytes, signature, webhookSecret) {
-			c.JSON(401, gin.H{"error": "Invalid webhook signature"})
-			return
-		}
-		var payload struct {
-			OrderID int    `json:"order_id" binding:"required"`
-			Status  string `json:"status" binding:"required"`
-		}
-		if err := json.Unmarshal(bodyBytes, &payload); err != nil || payload.OrderID <= 0 {
-			c.JSON(400, gin.H{"error": "Invalid webhook payload"})
-			return
-		}
-		status := strings.ToLower(strings.TrimSpace(payload.Status))
-		if status != "paid" && status != "cancelled" {
-			c.JSON(400, gin.H{"error": "Unsupported webhook status"})
-			return
-		}
-		updatedOrder, err := updateOrderStatus(DB, payload.OrderID, status)
-		if err != nil {
-			var oe *orderError
-			if errors.As(err, &oe) {
-				c.JSON(oe.status, gin.H{"error": oe.message})
-			} else {
-				c.JSON(500, gin.H{"error": "Failed to process webhook"})
-			}
-			return
-		}
-		c.JSON(200, gin.H{"message": "Webhook processed", "order": updatedOrder})
+	r.GET("/payment/config", func(c *gin.Context) {
+		c.JSON(200, gin.H{"sandbox_enabled": payments.enabled})
 	})
+	r.POST("/webhooks/payment", paymentWebhook(DB, payments))
 
 	// ==========================================
 	// 🟡 โซน 2: Protected API (ต้อง Login / ใช้ Token)
@@ -516,39 +488,7 @@ func main() {
 
 	protected.POST("/orders", createOrderHandler)
 
-	// 💳 [NEW] Instant Payment Simulation & Automatic Key Delivery for Customer
-	protected.POST("/orders/:id/pay", func(c *gin.Context) {
-		userID := c.MustGet("user_id").(int)
-		role := c.MustGet("role").(string)
-		orderID, err := strconv.Atoi(c.Param("id"))
-		if err != nil || orderID <= 0 {
-			c.JSON(400, gin.H{"error": "รหัสคำสั่งซื้อไม่ถูกต้อง"})
-			return
-		}
-		var order Order
-		if err := DB.First(&order, orderID).Error; err != nil {
-			c.JSON(404, gin.H{"error": "ไม่พบคำสั่งซื้อ"})
-			return
-		}
-		if order.UserID != userID && role != "admin" && role != "superadmin" {
-			c.JSON(403, gin.H{"error": "ไม่มีสิทธิ์เข้าถึงคำสั่งซื้อนี้"})
-			return
-		}
-		updatedOrder, err := updateOrderStatus(DB, orderID, "paid")
-		if err != nil {
-			var oe *orderError
-			if errors.As(err, &oe) {
-				c.JSON(oe.status, gin.H{"error": oe.message})
-			} else {
-				c.JSON(500, gin.H{"error": "ไม่สามารถยืนยันการชำระเงินได้"})
-			}
-			return
-		}
-		c.JSON(200, gin.H{
-			"message": "ชำระเงินสำเร็จและจัดส่งคีย์เกมอัตโนมัติเรียบร้อยแล้ว",
-			"order":   updatedOrder,
-		})
-	})
+	protected.POST("/orders/:id/pay", sandboxPayment(DB, payments))
 
 	// ❌ [NEW] Customer Cancel Pending Order & Restore Stock
 	protected.POST("/orders/:id/cancel", func(c *gin.Context) {
@@ -559,20 +499,8 @@ func main() {
 			c.JSON(400, gin.H{"error": "รหัสคำสั่งซื้อไม่ถูกต้อง"})
 			return
 		}
-		var order Order
-		if err := DB.First(&order, orderID).Error; err != nil {
-			c.JSON(404, gin.H{"error": "ไม่พบคำสั่งซื้อ"})
-			return
-		}
-		if order.UserID != userID && role != "admin" && role != "superadmin" {
-			c.JSON(403, gin.H{"error": "ไม่มีสิทธิ์ยกเลิกคำสั่งซื้อนี้"})
-			return
-		}
-		if strings.ToLower(order.Status) != "pending" && role != "admin" && role != "superadmin" {
-			c.JSON(400, gin.H{"error": "สามารถยกเลิกได้เฉพาะคำสั่งซื้อที่รอชำระเงินเท่านั้น"})
-			return
-		}
-		updatedOrder, err := updateOrderStatus(DB, orderID, "cancelled")
+		isAdmin := role == "admin" || role == "superadmin"
+		updatedOrder, err := cancelPendingOrder(DB.WithContext(c.Request.Context()), orderID, userID, isAdmin)
 		if err != nil {
 			var oe *orderError
 			if errors.As(err, &oe) {
@@ -639,6 +567,11 @@ func main() {
 		if err := query.Preload("Items.Product").Order("created_at desc").Offset(offset).Limit(limit).Find(&orders).Error; err != nil {
 			c.JSON(500, gin.H{"error": "ไม่สามารถดึงข้อมูลได้"})
 			return
+		}
+
+		for i := range orders {
+			deadline := orderDeadline(orders[i], payments.maxAge)
+			orders[i].ExpiresAt = &deadline
 		}
 
 		// Calculate overall summary stats for admin dashboard
@@ -823,17 +756,18 @@ func main() {
 			MaxAgeMinutes int `json:"max_age_minutes"`
 		}
 		_ = c.ShouldBindJSON(&input)
-		if input.MaxAgeMinutes <= 0 {
-			input.MaxAgeMinutes = 30
+		maxAge := payments.maxAge
+		if input.MaxAgeMinutes > 0 && input.MaxAgeMinutes < int(maxAge/time.Minute) {
+			maxAge = time.Duration(input.MaxAgeMinutes) * time.Minute
 		}
-		released, err := releaseExpiredPendingOrders(DB, time.Duration(input.MaxAgeMinutes)*time.Minute)
+		released, err := releaseExpiredPendingOrders(DB.WithContext(c.Request.Context()), maxAge)
 		if err != nil {
 			c.JSON(500, gin.H{"error": "ไม่สามารถยกเลิกออเดอร์ที่หมดอายุได้"})
 			return
 		}
 		adminID, adminName := getAdminInfo(c)
 		if released > 0 {
-			LogAdminAction(adminID, adminName, "EXPIRE_PENDING_ORDERS", fmt.Sprintf("%d", released), fmt.Sprintf("ยกเลิกออเดอร์ที่ค้างชำระเกิน %d นาที จำนวน %d รายการ และคืนสต็อก", input.MaxAgeMinutes, released))
+			LogAdminAction(adminID, adminName, "EXPIRE_PENDING_ORDERS", fmt.Sprintf("%d", released), fmt.Sprintf("ยกเลิกออเดอร์ที่หมดอายุจำนวน %d รายการ และคืนสต็อก", released))
 		}
 		c.JSON(200, gin.H{"message": "ตรวจสอบและคืนสต็อกสำเร็จ", "released_count": released})
 	})

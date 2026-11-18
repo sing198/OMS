@@ -1,9 +1,27 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import Navbar from './Navbar'; // 👉 อย่าลืม Import Navbar
 import { useTranslation } from 'react-i18next';
+import useSandboxPayment from '../useSandboxPayment';
+
+const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+
+function removePlacedCartItems(cartItems) {
+  localStorage.removeItem('checkout_items');
+  try {
+    const currentCart = JSON.parse(localStorage.getItem('cart'));
+    if (Array.isArray(currentCart)) {
+      const placedIds = new Set(cartItems.map(item => item.id));
+      const updatedCart = currentCart.filter(item => !placedIds.has(item.id));
+      localStorage.setItem('cart', JSON.stringify(updatedCart));
+    }
+  } catch {
+    localStorage.removeItem('cart');
+  }
+  window.dispatchEvent(new Event('cartUpdated'));
+}
 
 export default function Checkout() {
   const [cartItems] = useState(() => {
@@ -16,7 +34,11 @@ export default function Checkout() {
   });
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [paymentMode, setPaymentMode] = useState('instant'); // 'instant' | 'later'
+  const submissionInFlight = useRef(false);
+  const [preferredPaymentMode, setPreferredPaymentMode] = useState('instant');
+  const paymentAvailability = useSandboxPayment();
+  const sandboxEnabled = paymentAvailability === 'enabled';
+  const paymentMode = sandboxEnabled ? preferredPaymentMode : 'later';
   const [appliedCoupon, setAppliedCoupon] = useState('');
   const navigate = useNavigate();
 
@@ -24,11 +46,11 @@ export default function Checkout() {
 
   useEffect(() => {
     if (cartItems.length === 0) {
-      toast.error('ไม่มีสินค้าที่เลือกชำระเงิน');
+      toast.error(t('no_checkout_items'));
       navigate('/cart');
       return;
     }
-  }, [navigate, cartItems]);
+  }, [navigate, cartItems, t]);
 
   const totalPrice = cartItems.reduce((sum, item) => {
     const priceAfterProductDiscount = item.price - (item.price * (item.discount_percent || 0) / 100);
@@ -55,71 +77,57 @@ export default function Checkout() {
 
   const confirmPayment = async (e) => {
     e.preventDefault();
-    if (submitting) return;
-    
-    if (!email) {
-      toast.error('กรุณาระบุอีเมลเพื่อรับคีย์เกม');
-      return;
-    }
+    if (submissionInFlight.current || cartItems.length === 0) return;
 
     const token = localStorage.getItem('token');
     if (!token) {
-      toast.error('กรุณาเข้าสู่ระบบก่อนชำระเงิน');
+      toast.error(t('sign_in_to_checkout'));
       navigate('/');
       return;
     }
 
+    submissionInFlight.current = true;
     setSubmitting(true);
-    const loadingToast = toast.loading(t('creating_order')); 
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+    const loadingToast = toast.loading(t('creating_order'));
+    const auth = { headers: { Authorization: `Bearer ${token}` } };
 
     try {
-      const orderItems = cartItems.map(item => ({
-        product_id: item.id,
-        quantity: item.cartQuantity 
-      }));
-
       const payload = {
-        items: orderItems,
+        items: cartItems.map(item => ({
+          product_id: item.id,
+          quantity: item.cartQuantity,
+        })),
         coupon_code: appliedCoupon,
-        delivery_email: email
+        delivery_email: email,
       };
-
-      const orderRes = await axios.post(
-        `${baseUrl}/orders`, 
-        payload, 
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      const createdOrderId = orderRes.data.order_id;
-
-      if (paymentMode === 'instant' && createdOrderId) {
-        await axios.post(
-          `${baseUrl}/orders/${createdOrderId}/pay`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-      }
-
-      const currentCart = JSON.parse(localStorage.getItem('cart')) || [];
-      const updatedCart = currentCart.filter(cartItem => 
-        !cartItems.some(checkoutItem => checkoutItem.id === cartItem.id)
-      );
-      
-      localStorage.setItem('cart', JSON.stringify(updatedCart)); 
-      localStorage.removeItem('checkout_items'); 
-      window.dispatchEvent(new Event('cartUpdated'));
+      const { data } = await axios.post(`${baseUrl}/orders`, payload, auth);
+      removePlacedCartItems(cartItems);
 
       if (paymentMode === 'instant') {
-        toast.success('ชำระเงินสำเร็จ! จัดส่งคีย์เกมดิจิทัลเรียบร้อยแล้ว 🔑', { id: loadingToast, duration: 5000 });
+        toast.loading(t('confirming_sandbox_payment'), { id: loadingToast });
+        try {
+          const response = await axios.post(`${baseUrl}/orders/${data.order_id}/pay`, {}, auth);
+          if (['fulfilled', 'already_paid'].includes(response.data.outcome)) {
+            toast.success(t('sandbox_payment_confirmed'), { id: loadingToast, duration: 5000 });
+          } else {
+            toast.error(t('sandbox_checkout_unconfirmed'), { id: loadingToast, duration: 5000 });
+          }
+        } catch (error) {
+          const outcome = error.response?.data?.outcome;
+          const message = outcome === 'expired' || outcome === 'cancelled'
+            ? t(`sandbox_payment_${outcome}`)
+            : t('sandbox_checkout_unconfirmed');
+          toast.error(message, { id: loadingToast, duration: 5000 });
+        }
       } else {
         toast.success(t('order_pending_confirmation'), { id: loadingToast, duration: 5000 });
       }
-      navigate('/my-orders'); 
-
+      navigate('/my-orders', { replace: true });
     } catch (error) {
-      toast.error('สร้างคำสั่งซื้อไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
+      const details = error.response?.data?.error;
+      toast.error(details ? `${t('order_creation_failed')} ${details}` : t('order_creation_failed'), { id: loadingToast });
     } finally {
+      submissionInFlight.current = false;
       setSubmitting(false);
     }
   };
@@ -158,10 +166,11 @@ export default function Checkout() {
 
               {/* Email Input */}
               <div className="mb-6">
-                <label className="block text-sm font-bold text-gray-400 mb-2">
+                <label htmlFor="delivery-email" className="block text-sm font-bold text-gray-400 mb-2">
                   {t('delivery_email')} <span className="text-rose-500">*</span>
                 </label>
                 <input 
+                  id="delivery-email"
                   type="email" 
                   required
                   placeholder="yourmail@example.com"
@@ -200,12 +209,14 @@ export default function Checkout() {
 
               {/* Payment Method Selection */}
               <div className="mb-8">
-                <label className="block text-sm font-bold text-gray-400 mb-3">{t('payment_method')}</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <p id="payment-method-label" className="block text-sm font-bold text-gray-400 mb-3">{t('payment_method')}</p>
+                <div role="group" aria-labelledby="payment-method-label" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <button
                     type="button"
-                    onClick={() => setPaymentMode('instant')}
-                    className={`p-4 rounded-xl border text-left transition-all ${
+                    onClick={() => setPreferredPaymentMode('instant')}
+                    disabled={!sandboxEnabled || submitting}
+                    aria-pressed={paymentMode === 'instant'}
+                    className={`p-4 rounded-xl border text-left transition-all disabled:opacity-50 ${
                       paymentMode === 'instant'
                         ? 'bg-emerald-500/10 border-emerald-500 text-white shadow-lg shadow-emerald-500/10'
                         : 'bg-[#0b0c10] border-gray-800 text-gray-400 hover:border-gray-700'
@@ -213,16 +224,17 @@ export default function Checkout() {
                   >
                     <div className="flex items-center justify-between mb-1">
                       <span className="font-black text-sm flex items-center gap-2">
-                        ⚡ Instant Pay (PromptPay)
+                        {t('sandbox_payment_title')}
                       </span>
-                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500 text-black">Instant Key</span>
                     </div>
-                    <p className="text-xs text-gray-400">Receive digital activation keys immediately</p>
+                    <p className="text-xs text-gray-400">{t('instant_payment_desc')}</p>
                   </button>
 
                   <button
                     type="button"
-                    onClick={() => setPaymentMode('later')}
+                    onClick={() => setPreferredPaymentMode('later')}
+                    disabled={submitting}
+                    aria-pressed={paymentMode === 'later'}
                     className={`p-4 rounded-xl border text-left transition-all ${
                       paymentMode === 'later'
                         ? 'bg-amber-500/10 border-amber-500 text-white shadow-lg shadow-amber-500/10'
@@ -230,22 +242,23 @@ export default function Checkout() {
                     }`}
                   >
                     <div className="flex items-center justify-between mb-1">
-                      <span className="font-black text-sm">🕒 Reserve & Pay Later</span>
-                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-400">30m Hold</span>
+                      <span className="font-black text-sm">{t('reserve_payment_title')}</span>
                     </div>
-                    <p className="text-xs text-gray-400">Reserve stock now and complete payment from My Orders</p>
+                    <p className="text-xs text-gray-400">{t('manual_payment_notice')}</p>
                   </button>
                 </div>
 
-                <p className="text-xs text-gray-400 mt-3 bg-[#0b0c10] p-3 rounded-xl border border-gray-800/80">
-                  {paymentMode === 'instant' ? t('instant_payment_desc') : t('manual_payment_notice')}
-                </p>
+                {!sandboxEnabled && (
+                  <p role="status" className="text-xs text-gray-400 mt-3 bg-[#0b0c10] p-3 rounded-xl border border-gray-800/80">
+                    {t(`sandbox_availability_${paymentAvailability}`)}
+                  </p>
+                )}
               </div>
 
               <button 
                 type="submit"
                 disabled={submitting || cartItems.length === 0}
-                className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl font-black text-lg transition-transform shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] active:scale-95 flex items-center justify-center gap-2"
+                className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl font-black text-lg transition-transform shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] active:scale-95 flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 {submitting ? t('creating_order') : (paymentMode === 'instant' ? t('pay_now_instant') : t('place_order'))}
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="w-5 h-5">

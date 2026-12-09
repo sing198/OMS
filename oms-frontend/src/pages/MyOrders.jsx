@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -65,8 +65,10 @@ export default function MyOrders() {
   const [searchQuery, setSearchQuery] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [copiedKey, setCopiedKey] = useState(null);
-  const [maskedKeys, setMaskedKeys] = useState({});
+  const [copyHud, setCopyHud] = useState(null);
+  const [revealedKeys, setRevealedKeys] = useState({});
   const [cancelTargetId, setCancelTargetId] = useState(null);
+  const hudTimerRef = useRef(null);
 
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -161,22 +163,36 @@ export default function MyOrders() {
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    };
+  }, []);
+
+  const flashCopyHud = (label) => {
+    setCopyHud(label);
+    if (hudTimerRef.current) clearTimeout(hudTimerRef.current);
+    hudTimerRef.current = setTimeout(() => {
+      setCopyHud(null);
+    }, 1000);
+  };
+
   const copyKey = (key) => {
     navigator.clipboard.writeText(key);
     setCopiedKey(key);
-    toast.success(`${t('copied')} (${key})`);
+    flashCopyHud(t('copied'));
     setTimeout(() => {
       setCopiedKey((curr) => (curr === key ? null : curr));
-    }, 1800);
+    }, 1200);
   };
 
   const copyAllKeys = (keys) => {
     navigator.clipboard.writeText(keys.join('\n'));
-    toast.success(t('toast_copied_all', { count: keys.length }));
+    flashCopyHud(t('toast_copied_all', { count: keys.length }));
   };
 
   const toggleMask = (keyId) => {
-    setMaskedKeys((prev) => ({ ...prev, [keyId]: !prev[keyId] }));
+    setRevealedKeys((prev) => ({ ...prev, [keyId]: !prev[keyId] }));
   };
 
   const getStatusMeta = (status) => {
@@ -645,7 +661,7 @@ export default function MyOrders() {
                               <div className="relative grid grid-cols-1 md:grid-cols-2 gap-2.5">
                                 {keys.map((k, kIdx) => {
                                   const keyId = `${order.id}-${idx}-${kIdx}`;
-                                  const isMasked = Boolean(maskedKeys[keyId]);
+                                  const isMasked = !revealedKeys[keyId];
                                   const isCopied = copiedKey === k;
 
                                   return (
@@ -659,7 +675,11 @@ export default function MyOrders() {
                                             #{kIdx + 1}
                                           </span>
                                         )}
-                                        <code className="text-xs sm:text-[13px] font-mono font-bold text-emerald-300 tracking-[0.08em] select-all truncate">
+                                        <code
+                                          className={`text-xs sm:text-[13px] font-mono font-bold text-emerald-300 tracking-[0.08em] truncate ${
+                                            isMasked ? 'select-none' : 'select-all'
+                                          }`}
+                                        >
                                           {isMasked ? maskGameKey(k) : k}
                                         </code>
                                       </div>
@@ -749,6 +769,27 @@ export default function MyOrders() {
           </div>
         )}
       </main>
+
+      {/* Center-screen 1s HUD feedback for key copy (no key leakage) */}
+      {copyHud && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed inset-0 z-[110] pointer-events-none flex items-center justify-center px-4"
+        >
+          <div className="glass-panel rounded-2xl px-5 py-3.5 border border-emerald-500/35 shadow-[0_24px_60px_-15px_rgba(16,185,129,0.45)] flex items-center gap-3 animate-scaleIn">
+            <span className="w-7 h-7 rounded-xl bg-emerald-500/20 border border-emerald-500/35 flex items-center justify-center text-emerald-300 flex-shrink-0">
+              <CheckIcon className="w-4 h-4" />
+            </span>
+            <div className="flex items-center gap-2.5">
+              <span className="text-sm font-bold text-white">{copyHud}</span>
+              <span className="text-[11px] font-mono font-bold tracking-wider px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                key-testing
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
 
       <ConfirmModal
         open={Boolean(cancelTargetId)}

@@ -1,38 +1,66 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import ConfirmModal from '../components/ConfirmModal';
+import {
+  TicketIcon,
+  PlusIcon,
+  EditIcon,
+  TrashIcon,
+  CopyIcon,
+  CheckIcon,
+  SparklesIcon,
+} from '../components/Icons';
+import { API_URL } from '../utils/media';
 
 export default function AdminCoupons() {
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
-  
+  const [copiedCode, setCopiedCode] = useState(null);
+
   const [isEditing, setIsEditing] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [formData, setFormData] = useState({
     id: null,
     code: '',
-    discount: ''
+    discount: '',
   });
 
-  useEffect(() => {
-    fetchCoupons();
-  }, []);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [reloadTick, setReloadTick] = useState(0);
 
-  const fetchCoupons = async () => {
-    try {
-      const token = localStorage.getItem('token');
-      const response = await axios.get(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/coupons`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setCoupons(response.data);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงข้อมูลคูปองได้');
-      setLoading(false);
-    }
-  };
+  useEffect(() => {
+    let active = true;
+    const load = async () => {
+      try {
+        const token = localStorage.getItem('token');
+        const response = await axios.get(`${API_URL}/admin/coupons`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (active) setCoupons(response.data || []);
+      } catch {
+        if (active) toast.error('ไม่สามารถดึงข้อมูลคูปองได้');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [reloadTick]);
+
+  const stats = useMemo(() => {
+    if (coupons.length === 0) return { count: 0, max: 0, avg: 0 };
+    const max = Math.max(...coupons.map((c) => Number(c.discount) || 0));
+    const avg =
+      coupons.reduce((acc, c) => acc + (Number(c.discount) || 0), 0) / coupons.length;
+    return { count: coupons.length, max, avg: Math.round(avg * 10) / 10 };
+  }, [coupons]);
 
   const handleChange = (e) => {
-    setFormData({ ...formData, [e.target.name]: e.target.value });
+    setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
   const handleEditClick = (coupon) => {
@@ -40,7 +68,7 @@ export default function AdminCoupons() {
     setFormData({
       id: coupon.id,
       code: coupon.code,
-      discount: coupon.discount
+      discount: coupon.discount,
     });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -52,117 +80,288 @@ export default function AdminCoupons() {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
+    setSubmitting(true);
+
     const token = localStorage.getItem('token');
     const payload = {
-      code: formData.code.toUpperCase(),
-      discount: parseFloat(formData.discount)
+      code: formData.code.toUpperCase().trim(),
+      discount: parseFloat(formData.discount),
     };
 
     const loadingToast = toast.loading(isEditing ? 'กำลังอัปเดตคูปอง...' : 'กำลังสร้างคูปอง...');
 
     try {
       if (isEditing) {
-        await axios.put(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/coupons/${formData.id}`, payload, {
-          headers: { Authorization: `Bearer ${token}` }
+        await axios.put(`${API_URL}/admin/coupons/${formData.id}`, payload, {
+          headers: { Authorization: `Bearer ${token}` },
         });
         toast.success('อัปเดตคูปองสำเร็จ', { id: loadingToast });
       } else {
-        await axios.post(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/coupons`, payload, { 
-          headers: { Authorization: `Bearer ${token}` }
+        await axios.post(`${API_URL}/admin/coupons`, payload, {
+          headers: { Authorization: `Bearer ${token}` },
         });
         toast.success('สร้างคูปองสำเร็จ', { id: loadingToast });
       }
-      
-      fetchCoupons();
+
+      setReloadTick((n) => n + 1);
       handleCancelEdit();
     } catch (error) {
-      toast.error('เกิดข้อผิดพลาด: ' + (error.response?.data?.error || error.message), { id: loadingToast });
+      toast.error('เกิดข้อผิดพลาด: ' + (error.response?.data?.error || error.message), {
+        id: loadingToast,
+      });
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleDelete = async (id, code) => {
-    if (!window.confirm(`คุณต้องการลบคูปอง "${code}" ใช่หรือไม่?`)) return;
-    
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
     const token = localStorage.getItem('token');
     const loadingToast = toast.loading('กำลังลบคูปอง...');
 
     try {
-      await axios.delete(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/coupons/${id}`, {
-        headers: { Authorization: `Bearer ${token}` }
+      await axios.delete(`${API_URL}/admin/coupons/${deleteTarget.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
       toast.success('ลบคูปองสำเร็จ', { id: loadingToast });
-      fetchCoupons();
+      setDeleteTarget(null);
+      setReloadTick((n) => n + 1);
     } catch (error) {
-      toast.error('ไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
+      toast.error('ไม่สำเร็จ: ' + (error.response?.data?.error || error.message), {
+        id: loadingToast,
+      });
+    } finally {
+      setDeleting(false);
     }
   };
 
+  const copyCode = (code) => {
+    navigator.clipboard.writeText(code);
+    setCopiedCode(code);
+    toast.success(`Copied ${code}`);
+    setTimeout(() => setCopiedCode((c) => (c === code ? null : c)), 1600);
+  };
+
   return (
-    <>
-      <header className="flex justify-between items-end mb-8 border-b border-gray-800 pb-4">
-        <h2 className="text-3xl font-black text-white uppercase tracking-tight">Coupon Management</h2>
+    <div className="space-y-8">
+      {/* Header */}
+      <header className="flex flex-col sm:flex-row justify-between sm:items-end gap-4 pb-5 border-b border-white/[0.07]">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400 mb-1">
+            Promotions
+          </p>
+          <h2 className="text-3xl font-display font-bold text-white tracking-tight">
+            Coupon Management
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-3">
+          <div className="glass-card px-4 py-2 rounded-xl text-xs">
+            <span className="text-slate-500 font-bold uppercase mr-2">Active</span>
+            <span className="text-white font-display font-bold text-sm tabular-nums">
+              {stats.count}
+            </span>
+          </div>
+          <div className="glass-card px-4 py-2 rounded-xl text-xs">
+            <span className="text-slate-500 font-bold uppercase mr-2">Max Off</span>
+            <span className="text-rose-400 font-display font-bold text-sm tabular-nums">
+              {stats.max}%
+            </span>
+          </div>
+          <div className="glass-card px-4 py-2 rounded-xl text-xs hidden sm:block">
+            <span className="text-slate-500 font-bold uppercase mr-2">Avg</span>
+            <span className="text-emerald-400 font-display font-bold text-sm tabular-nums">
+              {stats.avg}%
+            </span>
+          </div>
+        </div>
       </header>
 
-      <div className="bg-[#161821] p-6 md:p-8 rounded-2xl border border-gray-800 mb-10 shadow-xl">
-        <h3 className="text-lg font-bold text-white mb-6 uppercase tracking-wider flex items-center gap-2">
-          {isEditing ? <span className="text-amber-500">✏️ Edit Coupon</span> : <span className="text-emerald-500">➕ Add New Coupon</span>}
-        </h3>
-        <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">Coupon Code</label>
-            <input type="text" name="code" value={formData.code} onChange={handleChange} required placeholder="e.g. SUMMER50" className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white focus:border-rose-500 outline-none uppercase" />
+      {/* Form + Live Ticket Preview */}
+      <section className="glass-panel rounded-3xl p-6 sm:p-8">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
+          <div className="lg:col-span-7">
+            <h3 className="text-lg font-display font-bold text-white mb-5 flex items-center gap-2.5">
+              <span
+                className={`w-8 h-8 rounded-xl border flex items-center justify-center ${
+                  isEditing
+                    ? 'bg-amber-500/15 border-amber-500/30 text-amber-400'
+                    : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                }`}
+              >
+                {isEditing ? <EditIcon className="w-4 h-4" /> : <PlusIcon className="w-4 h-4" />}
+              </span>
+              {isEditing ? `Edit Coupon #${formData.id}` : 'Create Promo Coupon'}
+            </h3>
+
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
+                  Coupon Code
+                </label>
+                <input
+                  type="text"
+                  name="code"
+                  value={formData.code}
+                  onChange={handleChange}
+                  required
+                  placeholder="e.g. SUMMER50"
+                  className="w-full px-4 py-3 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm font-mono uppercase tracking-wider text-white placeholder-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
+                  Discount (%)
+                </label>
+                <input
+                  type="number"
+                  name="discount"
+                  value={formData.discount}
+                  onChange={handleChange}
+                  required
+                  min="0"
+                  max="100"
+                  step="0.1"
+                  placeholder="15"
+                  className="w-full px-4 py-3 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm text-white tabular-nums placeholder-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="sm:col-span-2 flex gap-3 pt-1">
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className={`flex-1 py-3.5 rounded-xl font-extrabold text-sm transition-all shadow-lg active:scale-[0.99] cursor-pointer disabled:opacity-50 ${
+                    isEditing
+                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950'
+                      : 'bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950'
+                  }`}
+                >
+                  {submitting ? 'Saving...' : isEditing ? 'Update Coupon' : 'Create Coupon'}
+                </button>
+                {isEditing && (
+                  <button
+                    type="button"
+                    onClick={handleCancelEdit}
+                    className="px-6 py-3.5 rounded-xl font-bold text-sm text-slate-300 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
+            </form>
           </div>
 
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">Discount (%)</label>
-            <input type="number" name="discount" value={formData.discount} onChange={handleChange} required min="0" max="100" step="0.1" className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white focus:border-rose-500 outline-none" />
-          </div>
+          {/* Live Perforated Digital Coupon Preview */}
+          <div className="lg:col-span-5">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500 mb-3">
+              Live Ticket Preview
+            </p>
+            <div className="relative rounded-2xl bg-gradient-to-br from-rose-600/20 via-[#131727] to-[#0a0d16] border border-rose-500/30 p-5 overflow-hidden">
+              <div className="absolute -right-8 -top-8 w-32 h-32 bg-rose-500/20 blur-2xl rounded-full pointer-events-none" />
+              <div className="flex items-center justify-between mb-4">
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.18em] text-rose-300">
+                  <SparklesIcon className="w-3.5 h-3.5" />
+                  DGKeys Promo Voucher
+                </span>
+                <TicketIcon className="w-5 h-5 text-rose-400" />
+              </div>
 
-          <div className="md:col-span-2 flex gap-4 mt-2">
-            <button type="submit" className={`flex-1 py-3.5 rounded-xl font-black text-white transition-all shadow-lg active:scale-95 ${isEditing ? 'bg-amber-600 hover:bg-amber-500' : 'bg-emerald-600 hover:bg-emerald-500'}`}>
-              {isEditing ? 'UPDATE COUPON' : 'CREATE COUPON'}
-            </button>
-            {isEditing && (
-              <button type="button" onClick={handleCancelEdit} className="px-8 py-3.5 rounded-xl font-black text-gray-400 bg-gray-800 hover:bg-gray-700 transition-all">
-                CANCEL
-              </button>
-            )}
+              <div className="flex items-end justify-between gap-4 pt-3 border-t border-dashed border-white/[0.14]">
+                <div>
+                  <span className="text-[10px] uppercase tracking-wider text-slate-400 block mb-1">
+                    Promo Code
+                  </span>
+                  <code className="font-mono text-xl font-bold tracking-[0.15em] text-white">
+                    {(formData.code || 'GAME20').toUpperCase()}
+                  </code>
+                </div>
+                <div className="text-right">
+                  <span className="text-3xl font-display font-bold text-rose-400 tabular-nums leading-none">
+                    {formData.discount || 0}%
+                  </span>
+                  <span className="block text-[10px] font-extrabold uppercase tracking-widest text-slate-400 mt-1">
+                    OFF TOTAL
+                  </span>
+                </div>
+              </div>
+            </div>
           </div>
-        </form>
-      </div>
+        </div>
+      </section>
 
-      <div className="bg-[#161821] rounded-2xl border border-gray-800 overflow-hidden shadow-xl">
+      {/* Coupons Table */}
+      <div className="glass-panel rounded-3xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#0b0c10] text-gray-500 text-xs uppercase tracking-widest border-b border-gray-800">
-                <th className="p-4 font-bold w-16 text-center">ID</th>
-                <th className="p-4 font-bold">Code</th>
-                <th className="p-4 font-bold text-center">Discount (%)</th>
-                <th className="p-4 font-bold text-center">Actions</th>
+              <tr className="bg-white/[0.025] text-slate-500 text-[11px] uppercase tracking-[0.15em] border-b border-white/[0.07]">
+                <th className="py-4 px-5 font-bold w-16 text-center">ID</th>
+                <th className="py-4 px-5 font-bold">Coupon Code</th>
+                <th className="py-4 px-5 font-bold text-center">Discount</th>
+                <th className="py-4 px-5 font-bold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="text-sm">
+            <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr><td colSpan="4" className="p-8 text-center text-gray-500">Loading...</td></tr>
+                <tr>
+                  <td colSpan="4" className="p-10 text-center text-slate-500 font-semibold">
+                    Loading coupons...
+                  </td>
+                </tr>
               ) : coupons.length === 0 ? (
-                <tr><td colSpan="4" className="p-8 text-center text-gray-500">No coupons found.</td></tr>
+                <tr>
+                  <td colSpan="4" className="p-10 text-center text-slate-500 font-semibold">
+                    No coupons created yet.
+                  </td>
+                </tr>
               ) : (
-                coupons.map(coupon => (
-                  <tr key={coupon.id} className="border-b border-gray-800/50 hover:bg-gray-800/30 transition-colors">
-                    <td className="p-4 text-center text-gray-500 font-bold">{coupon.id}</td>
-                    <td className="p-4 font-bold text-white tracking-widest">{coupon.code}</td>
-                    <td className="p-4 text-center">
-                        <span className="font-bold text-rose-400">{coupon.discount}%</span>
+                coupons.map((coupon) => (
+                  <tr key={coupon.id} className="hover:bg-white/[0.025] transition-colors">
+                    <td className="py-4 px-5 text-center text-slate-500 font-mono text-xs font-bold">
+                      #{coupon.id}
                     </td>
-                    <td className="p-4 text-center">
-                      <div className="flex justify-center gap-2">
-                        <button onClick={() => handleEditClick(coupon)} className="p-2 bg-gray-800 hover:bg-amber-600 hover:text-white text-gray-400 rounded-lg transition-colors">
-                          <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487zm0 0L19.5 7.125" /></svg>
+                    <td className="py-4 px-5">
+                      <button
+                        type="button"
+                        onClick={() => copyCode(coupon.code)}
+                        className="inline-flex items-center gap-2 font-mono font-bold text-white tracking-widest bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.09] px-3 py-1.5 rounded-lg text-xs transition-colors cursor-pointer"
+                        title="Click to copy"
+                      >
+                        <TicketIcon className="w-3.5 h-3.5 text-rose-400" />
+                        {coupon.code}
+                        {copiedCode === coupon.code ? (
+                          <CheckIcon className="w-3.5 h-3.5 text-emerald-400" />
+                        ) : (
+                          <CopyIcon className="w-3.5 h-3.5 text-slate-500" />
+                        )}
+                      </button>
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <span className="inline-flex items-center px-3 py-1 rounded-full bg-rose-500/12 border border-rose-500/25 font-display font-bold text-rose-300 text-xs tabular-nums">
+                        -{coupon.discount}% OFF
+                      </span>
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleEditClick(coupon)}
+                          className="px-3 py-1.5 bg-white/[0.05] hover:bg-amber-500/20 text-slate-300 hover:text-amber-300 border border-white/[0.08] hover:border-amber-500/30 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <EditIcon className="w-3.5 h-3.5" />
+                          Edit
                         </button>
-                        <button onClick={() => handleDelete(coupon.id, coupon.code)} className="p-2 bg-gray-800 hover:bg-rose-600 hover:text-white text-gray-400 rounded-lg transition-colors">
-                            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(coupon)}
+                          className="px-3 py-1.5 bg-rose-500/10 hover:bg-rose-600 text-rose-400 hover:text-white border border-rose-500/25 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                        >
+                          <TrashIcon className="w-3.5 h-3.5" />
+                          Delete
                         </button>
                       </div>
                     </td>
@@ -173,6 +372,17 @@ export default function AdminCoupons() {
           </table>
         </div>
       </div>
-    </>
+
+      <ConfirmModal
+        open={Boolean(deleteTarget)}
+        title={`Delete Coupon "${deleteTarget?.code}"?`}
+        description="Customers will no longer be able to apply this discount code at checkout."
+        confirmLabel="Delete Coupon"
+        tone="danger"
+        loading={deleting}
+        onConfirm={confirmDelete}
+        onCancel={() => setDeleteTarget(null)}
+      />
+    </div>
   );
 }

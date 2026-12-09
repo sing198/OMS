@@ -1,70 +1,124 @@
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import axios from 'axios';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import Navbar from './Navbar';
 import { useTranslation } from 'react-i18next';
+import Navbar from './Navbar';
+import BrandLogo from '../components/BrandLogo';
+import PlatformBadge from '../components/PlatformBadge';
+import {
+  SearchIcon,
+  ZapIcon,
+  ShieldCheckIcon,
+  LockIcon,
+  PlusIcon,
+  ArrowRightIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  SparklesIcon,
+  SlidersIcon,
+  GamepadIcon,
+  XIcon,
+  TagIcon,
+} from '../components/Icons';
+import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
 
-const PLATFORM_STYLES = {
-  Steam: 'bg-sky-500/15 text-sky-400 border-sky-500/30',
-  Epic: 'bg-purple-500/15 text-purple-300 border-purple-500/30',
-  Origin: 'bg-amber-500/15 text-amber-400 border-amber-500/30',
-  Ubisoft: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
-};
+const PLATFORM_TABS = [
+  { labelKey: 'all_games', fallback: 'All Games', value: '' },
+  { label: 'Steam', value: 'Steam' },
+  { label: 'Epic Games', value: 'Epic' },
+  { label: 'EA / Origin', value: 'Origin' },
+  { label: 'Ubisoft', value: 'Ubisoft' },
+];
 
 export default function Products() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState('default'); // default | price_asc | price_desc | discount_desc
+  const [sortBy, setSortBy] = useState('default');
+  const [sortMenuOpen, setSortMenuOpen] = useState(false);
+  const [heroImgFailed, setHeroImgFailed] = useState(false);
+
   const catalogRef = useRef(null);
+  const sortMenuRef = useRef(null);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { t } = useTranslation();
 
-  // Pagination & Filter State
+  // Pagination & Filter State derived from URL
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
-  const [search, setSearch] = useState(searchParams.get('search') || '');
-  const [platform, setPlatform] = useState(searchParams.get('platform') || '');
+
+  const activeSearch = searchParams.get('search') || '';
+  const platform = searchParams.get('platform') || '';
+  const [searchDraft, setSearchDraft] = useState(activeSearch);
+  const [prevUrlSearch, setPrevUrlSearch] = useState(activeSearch);
+
+  if (activeSearch !== prevUrlSearch) {
+    setPrevUrlSearch(activeSearch);
+    setSearchDraft(activeSearch);
+  }
+
   const itemsPerPage = 10;
 
   useEffect(() => {
-    const urlSearch = searchParams.get('search') || '';
-    const urlPlatform = searchParams.get('platform') || '';
-    if (urlSearch !== search) setSearch(urlSearch);
-    if (urlPlatform !== platform) setPlatform(urlPlatform);
-  }, [searchParams]);
+    let active = true;
+    const load = async () => {
+      try {
+        let url = `${API_URL}/products?page=${currentPage}&limit=${itemsPerPage}`;
+        if (activeSearch) url += `&search=${encodeURIComponent(activeSearch)}`;
+        if (platform) url += `&platform=${encodeURIComponent(platform)}`;
 
-  const fetchProducts = useCallback(async () => {
-    setLoading(true);
-    try {
-      let url = `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/products?page=${currentPage}&limit=${itemsPerPage}`;
-      if (search) url += `&search=${encodeURIComponent(search)}`;
-      if (platform) url += `&platform=${encodeURIComponent(platform)}`;
-
-      const response = await axios.get(url);
-      setProducts(response.data.data || []);
-      setTotalPages(response.data.meta?.total_pages || 1);
-      setTotalItems(response.data.meta?.total || 0);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงข้อมูลสินค้าได้');
-      setLoading(false);
-    }
-  }, [currentPage, search, platform]);
+        const response = await axios.get(url);
+        if (!active) return;
+        setProducts(response.data.data || []);
+        setTotalPages(response.data.meta?.total_pages || 1);
+        setTotalItems(response.data.meta?.total || 0);
+      } catch {
+        if (active) toast.error(t('err_fetch_products'));
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, [currentPage, activeSearch, platform, t]);
 
   useEffect(() => {
-    fetchProducts();
-  }, [fetchProducts]);
+    if (!sortMenuOpen) return;
+    const handleClickOutside = (e) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target)) {
+        setSortMenuOpen(false);
+      }
+    };
+    const handleEsc = (e) => {
+      if (e.key === 'Escape') setSortMenuOpen(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEsc);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEsc);
+    };
+  }, [sortMenuOpen]);
+
+  const SORT_OPTIONS = [
+    { value: 'default', label: t('sort_featured') },
+    { value: 'price_asc', label: t('sort_price_asc') },
+    { value: 'price_desc', label: t('sort_price_desc') },
+    { value: 'discount_desc', label: t('sort_discount_desc') },
+  ];
+
+  const activeSortLabel = SORT_OPTIONS.find((opt) => opt.value === sortBy)?.label || t('sort_featured');
 
   const sortedProducts = useMemo(() => {
     const list = [...products];
-    const netPrice = (p) => p.price * (1 - (p.discount_percent || 0) / 100);
     if (sortBy === 'price_asc') {
-      list.sort((a, b) => netPrice(a) - netPrice(b));
+      list.sort((a, b) => getNetPrice(a.price, a.discount_percent) - getNetPrice(b.price, b.discount_percent));
     } else if (sortBy === 'price_desc') {
-      list.sort((a, b) => netPrice(b) - netPrice(a));
+      list.sort((a, b) => getNetPrice(b.price, b.discount_percent) - getNetPrice(a.price, a.discount_percent));
     } else if (sortBy === 'discount_desc') {
       list.sort((a, b) => (b.discount_percent || 0) - (a.discount_percent || 0));
     }
@@ -75,50 +129,51 @@ export default function Products() {
     e.preventDefault();
     setCurrentPage(1);
     const params = {};
-    if (search.trim()) params.search = search.trim();
+    if (searchDraft.trim()) params.search = searchDraft.trim();
     if (platform) params.platform = platform;
     setSearchParams(params);
   };
 
   const handleClearFilters = () => {
-    setSearch('');
-    setPlatform('');
+    setSearchDraft('');
     setSortBy('default');
     setCurrentPage(1);
     setSearchParams({});
   };
 
   const handlePlatformChange = (p) => {
-    setPlatform(p);
     setCurrentPage(1);
     const params = {};
-    if (search.trim()) params.search = search.trim();
+    if (searchDraft.trim()) params.search = searchDraft.trim();
     if (p) params.platform = p;
     setSearchParams(params);
   };
 
   const addToCart = (product, isBuyNow = false) => {
     let cart = JSON.parse(localStorage.getItem('cart')) || [];
-    const existingItemIndex = cart.findIndex(item => item.id === product.id);
-    
+    const existingItemIndex = cart.findIndex((item) => item.id === product.id);
+
     if (existingItemIndex !== -1) {
       if (cart[existingItemIndex].cartQuantity >= product.stock_quantity) {
-        toast.error(`เกม ${product.name} มีสต็อกไม่พอให้เพิ่มแล้ว!`);
+        toast.error(t('err_stock_limit', { name: product.name }));
         return;
-      } else {
-        cart[existingItemIndex].cartQuantity += 1;
-        if (!isBuyNow) toast.success(`เพิ่มคีย์ ${product.name} เป็น ${cart[existingItemIndex].cartQuantity} คีย์แล้ว! 🛒`);
+      }
+      cart[existingItemIndex].cartQuantity += 1;
+      if (!isBuyNow) {
+        toast.success(t('toast_added_qty', { name: product.name, count: cart[existingItemIndex].cartQuantity }));
       }
     } else {
       cart.push({ ...product, cartQuantity: 1 });
-      if (!isBuyNow) toast.success(`เพิ่ม ${product.name} ลงตะกร้าแล้ว! 🛒`);
+      if (!isBuyNow) {
+        toast.success(t('toast_added_cart', { name: product.name }));
+      }
     }
 
     localStorage.setItem('cart', JSON.stringify(cart));
     window.dispatchEvent(new Event('cartUpdated'));
 
     if (isBuyNow) {
-      const updatedItem = cart.find(item => item.id === product.id);
+      const updatedItem = cart.find((item) => item.id === product.id);
       if (updatedItem) {
         localStorage.setItem('checkout_items', JSON.stringify([updatedItem]));
       }
@@ -126,285 +181,422 @@ export default function Products() {
     }
   };
 
+  const hasActiveFilters = Boolean(activeSearch || platform || sortBy !== 'default');
+
   return (
-    <div className="min-h-screen bg-[#0b0c10] font-sans text-gray-200 flex flex-col">
+    <div className="min-h-screen bg-[#07080d] text-slate-200 flex flex-col relative overflow-x-clip">
+      {/* Subtle Ambient Top Glow */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[960px] h-[420px] bg-rose-600/[0.07] blur-[140px] rounded-full pointer-events-none" />
+
       <Navbar />
 
-      <div className="max-w-[1400px] w-full mx-auto px-6 py-8 flex-1">
-        
-        {/* HERO BANNER */}
-        <div
-          onClick={() => catalogRef.current?.scrollIntoView({ behavior: 'smooth' })}
-          className="w-full aspect-[16/9] sm:aspect-[21/9] md:aspect-[3.8/1] bg-[#12141c] rounded-3xl mb-8 relative overflow-hidden group cursor-pointer shadow-2xl border border-gray-800/80"
-        >
-          <img
-            src="https://preview.redd.it/attacking-the-braithwaite-mission-wallpaper-with-ai-v0-ni5zilybc6ie1.jpeg?width=1080&crop=smart&auto=webp&s=c86f054bfb2947a2e6686e63d0a0c36d9887e1c9"
-            alt="Featured Game Banner"
-            className="w-full h-full object-cover opacity-65 group-hover:opacity-80 group-hover:scale-105 transition-all duration-700"
-          />
-          <div className="absolute inset-0 bg-gradient-to-r from-[#0b0c10] via-[#0b0c10]/70 to-transparent flex flex-col justify-center px-8 md:px-16">
-            <div className="inline-flex items-center gap-2 bg-rose-600/20 border border-rose-500/30 text-rose-400 font-black tracking-widest text-xs px-3 py-1 rounded-full w-max mb-3 uppercase">
-              <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse"></span>
+      <main className="max-w-[1400px] w-full mx-auto px-4 sm:px-6 pt-6 sm:pt-8 pb-16 flex-1 relative z-10">
+        {/* CINEMATIC HERO SHOWCASE */}
+        <section className="relative w-full min-h-[280px] sm:min-h-[340px] lg:min-h-[390px] rounded-3xl overflow-hidden mb-8 border border-white/[0.08] shadow-[0_30px_80px_-24px_rgba(0,0,0,0.85)] group bg-[#0e111b]">
+          {/* Backdrop Image + Atmospheric Fallback */}
+          {!heroImgFailed ? (
+            <img
+              src="https://preview.redd.it/attacking-the-braithwaite-mission-wallpaper-with-ai-v0-ni5zilybc6ie1.jpeg?width=1080&crop=smart&auto=webp&s=c86f054bfb2947a2e6686e63d0a0c36d9887e1c9"
+              alt="Featured Game Banner"
+              onError={() => setHeroImgFailed(true)}
+              className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:opacity-65 group-hover:scale-[1.03] transition-all duration-1000"
+            />
+          ) : (
+            <div className="absolute inset-0 bg-grid-pattern opacity-60">
+              <div className="absolute right-0 top-0 w-[480px] h-[480px] bg-rose-600/25 blur-[120px] rounded-full" />
+              <div className="absolute left-1/3 bottom-0 w-[420px] h-[320px] bg-amber-500/15 blur-[110px] rounded-full" />
+            </div>
+          )}
+
+          {/* Cinematic Vignettes */}
+          <div className="absolute inset-0 bg-gradient-to-r from-[#07080d] via-[#07080d]/82 to-[#07080d]/20" />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#07080d] via-transparent to-transparent opacity-80" />
+
+          {/* Hero Content */}
+          <div className="relative z-10 h-full flex flex-col justify-center p-6 sm:p-10 lg:p-14 max-w-2xl">
+            <div className="inline-flex items-center gap-2 bg-rose-500/15 backdrop-blur-md border border-rose-500/30 text-rose-300 font-bold tracking-[0.16em] text-[11px] px-3.5 py-1.5 rounded-full w-max mb-4 uppercase">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
               {t('hot_deal')}
             </div>
-            <h1 className="text-3xl sm:text-4xl md:text-5xl lg:text-6xl font-black text-white leading-tight mb-3 max-w-xl tracking-tight">
-              RED DEAD REDEMPTION 2
+
+            <h1 className="text-3xl sm:text-5xl lg:text-6xl font-display font-bold text-white leading-[1.05] tracking-tight mb-4">
+              RED DEAD{' '}
+              <span className="block bg-gradient-to-r from-white via-slate-100 to-rose-200 bg-clip-text text-transparent">
+                REDEMPTION 2
+              </span>
             </h1>
-            <p className="text-gray-300 text-sm md:text-base max-w-lg mb-6 hidden sm:block line-clamp-2">
+
+            <p className="text-slate-300/90 text-sm sm:text-base max-w-lg mb-7 leading-relaxed line-clamp-2">
               {t('hot_deal_detail')}
             </p>
-            <div className="flex items-center gap-3">
+
+            <div className="flex flex-wrap items-center gap-3">
               <button
                 type="button"
-                className="bg-rose-600 hover:bg-rose-500 text-white px-7 py-3 rounded-full font-black text-sm transition-all shadow-lg shadow-rose-600/25 active:scale-95 flex items-center gap-2"
+                onClick={() => catalogRef.current?.scrollIntoView({ behavior: 'smooth' })}
+                className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white px-6 sm:px-7 py-3 rounded-xl font-bold text-sm transition-all shadow-[0_12px_30px_-8px_rgba(244,63,94,0.6)] active:scale-[0.98] inline-flex items-center gap-2 cursor-pointer"
               >
                 {t('shop_now')}
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth="2.5" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" /></svg>
+                <ArrowRightIcon className="w-4 h-4" />
               </button>
-              <span className="text-xs font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-3 py-2 rounded-full hidden md:inline-flex items-center gap-1.5">
-                ⚡ Instant Digital Key
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSortBy('discount_desc');
+                  catalogRef.current?.scrollIntoView({ behavior: 'smooth' });
+                }}
+                className="bg-white/[0.06] hover:bg-white/[0.12] backdrop-blur-md text-white border border-white/[0.12] px-5 py-3 rounded-xl font-bold text-sm transition-all inline-flex items-center gap-2 cursor-pointer"
+              >
+                <SparklesIcon className="w-4 h-4 text-amber-400" />
+                {t('browse_deals')}
+              </button>
+
+              <span className="hidden md:inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2 rounded-xl backdrop-blur-md">
+                <ZapIcon className="w-3.5 h-3.5" />
+                {t('instant_delivery')}
               </span>
             </div>
           </div>
-        </div>
+        </section>
 
-        {/* TRUST HIGHLIGHTS BAR */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-10">
-          <div className="bg-[#12141c] border border-gray-800/80 rounded-2xl p-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400 text-lg flex-shrink-0">
-              ⚡
+        {/* TRUST HIGHLIGHTS BENTO STRIP */}
+        <section className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-10">
+          {[
+            {
+              icon: <ZapIcon className="w-5 h-5 text-emerald-400" />,
+              iconBg: 'bg-emerald-500/10 border-emerald-500/20',
+              title: t('trust_instant_title'),
+              desc: t('trust_instant_desc'),
+            },
+            {
+              icon: <ShieldCheckIcon className="w-5 h-5 text-sky-400" />,
+              iconBg: 'bg-sky-500/10 border-sky-500/20',
+              title: t('trust_verified_title'),
+              desc: t('trust_verified_desc'),
+            },
+            {
+              icon: <LockIcon className="w-5 h-5 text-rose-400" />,
+              iconBg: 'bg-rose-500/10 border-rose-500/20',
+              title: t('trust_stock_title'),
+              desc: t('trust_stock_desc'),
+            },
+          ].map((item, idx) => (
+            <div
+              key={idx}
+              className="glass-card rounded-2xl p-4 sm:p-5 flex items-center gap-4 hover:border-white/[0.14] transition-colors"
+            >
+              <div className={`w-11 h-11 rounded-xl border flex items-center justify-center flex-shrink-0 ${item.iconBg}`}>
+                {item.icon}
+              </div>
+              <div className="min-w-0">
+                <h3 className="text-white font-bold text-sm leading-snug">{item.title}</h3>
+                <p className="text-slate-400 text-xs mt-0.5 leading-relaxed">{item.desc}</p>
+              </div>
             </div>
-            <div>
-              <h3 className="text-white font-bold text-sm">Instant Key Delivery</h3>
-              <p className="text-gray-500 text-xs">Receive activation keys right after payment</p>
-            </div>
-          </div>
-          <div className="bg-[#12141c] border border-gray-800/80 rounded-2xl p-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400 text-lg flex-shrink-0">
-              🛡️
-            </div>
-            <div>
-              <h3 className="text-white font-bold text-sm">100% Official & Verified</h3>
-              <p className="text-gray-500 text-xs">Authentic global keys for Steam, Epic & more</p>
-            </div>
-          </div>
-          <div className="bg-[#12141c] border border-gray-800/80 rounded-2xl p-4 flex items-center gap-4">
-            <div className="w-11 h-11 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-center text-rose-400 text-lg flex-shrink-0">
-              🔒
-            </div>
-            <div>
-              <h3 className="text-white font-bold text-sm">Concurrent Stock Protection</h3>
-              <p className="text-gray-500 text-xs">Guaranteed stock reservation on checkout</p>
-            </div>
-          </div>
-        </div>
+          ))}
+        </section>
 
-        {/* SEARCH, PLATFORM & SORT BAR */}
-        <div ref={catalogRef} className="flex flex-col lg:flex-row justify-between items-stretch lg:items-center mb-8 gap-4 bg-[#161821] p-4 rounded-2xl border border-gray-800 shadow-lg">
-          <div className="flex gap-2 overflow-x-auto pb-1 lg:pb-0 custom-scrollbar">
-            {[
-              { label: 'All Games', value: '' },
-              { label: 'Steam', value: 'Steam' },
-              { label: 'Epic Games', value: 'Epic' },
-              { label: 'EA / Origin', value: 'Origin' },
-              { label: 'Ubisoft', value: 'Ubisoft' },
-            ].map((tab) => (
+        {/* FILTER, PLATFORM & SORT CONTROL BAR */}
+        <section
+          ref={catalogRef}
+          className="glass-panel rounded-2xl p-3.5 sm:p-4 mb-8 flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3.5 scroll-mt-24"
+        >
+          {/* Platform Tabs */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 custom-scrollbar">
+            {PLATFORM_TABS.map((tab) => {
+              const isSelected = platform === tab.value;
+              return (
+                <button
+                  key={tab.value || 'all'}
+                  type="button"
+                  onClick={() => handlePlatformChange(tab.value)}
+                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    isSelected
+                      ? 'bg-gradient-to-r from-rose-600 to-pink-600 text-white shadow-[0_8px_20px_-6px_rgba(244,63,94,0.6)]'
+                      : 'bg-white/[0.03] text-slate-400 hover:text-white hover:bg-white/[0.07] border border-white/[0.06]'
+                  }`}
+                >
+                  {tab.labelKey ? t(tab.labelKey) : tab.label}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Sort + Search Controls */}
+          <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
+            {/* Custom Glassmorphic Sort Dropdown */}
+            <div ref={sortMenuRef} className="relative">
               <button
-                key={tab.value}
-                onClick={() => handlePlatformChange(tab.value)}
-                className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
-                  platform === tab.value
-                    ? 'bg-rose-600 text-white shadow-lg shadow-rose-600/25'
-                    : 'bg-[#0b0c10] text-gray-400 hover:text-white border border-gray-800'
+                type="button"
+                onClick={() => setSortMenuOpen((prev) => !prev)}
+                aria-haspopup="listbox"
+                aria-expanded={sortMenuOpen}
+                className={`w-full sm:w-auto inline-flex items-center justify-between gap-2.5 bg-[#090b12] border rounded-xl py-2.5 px-3.5 text-xs sm:text-sm font-semibold text-slate-200 transition-all cursor-pointer ${
+                  sortMenuOpen
+                    ? 'border-rose-500/70 ring-4 ring-rose-500/10'
+                    : 'border-white/[0.09] hover:border-white/[0.18]'
                 }`}
               >
-                {tab.label}
+                <span className="inline-flex items-center gap-2">
+                  <SlidersIcon className="w-4 h-4 text-slate-400" />
+                  <span>{activeSortLabel}</span>
+                </span>
+                <svg
+                  className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
+                    sortMenuOpen ? 'rotate-180 text-rose-400' : ''
+                  }`}
+                  fill="none"
+                  viewBox="0 0 24 24"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                >
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
               </button>
-            ))}
-          </div>
 
-          <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center">
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="bg-[#0b0c10] border border-gray-700/80 focus:border-rose-500 rounded-xl py-2 px-3.5 text-xs sm:text-sm font-bold text-gray-300 focus:outline-none cursor-pointer"
-            >
-              <option value="default">Sort: Featured</option>
-              <option value="price_asc">Price: Low to High</option>
-              <option value="price_desc">Price: High to Low</option>
-              <option value="discount_desc">Biggest Discount</option>
-            </select>
+              {sortMenuOpen && (
+                <div
+                  role="listbox"
+                  className="absolute right-0 mt-2 w-full sm:w-52 glass-panel rounded-2xl p-1.5 z-40 animate-scaleIn border border-white/[0.1]"
+                >
+                  {SORT_OPTIONS.map((opt) => {
+                    const selected = opt.value === sortBy;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setSortBy(opt.value);
+                          setSortMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-between cursor-pointer ${
+                          selected
+                            ? 'bg-rose-500/15 text-rose-300'
+                            : 'text-slate-300 hover:text-white hover:bg-white/[0.06]'
+                        }`}
+                      >
+                        <span>{opt.label}</span>
+                        {selected && <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
 
             <form onSubmit={handleSearchSubmit} className="relative flex-1 sm:w-64">
-              <input 
-                type="text" 
-                placeholder="Search games..." 
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full bg-[#0b0c10] border border-gray-700/80 rounded-xl py-2 pl-9 pr-8 text-sm text-white focus:outline-none focus:border-rose-500 transition-colors"
-              />
-              <button type="submit" className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white">
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+              <button
+                type="submit"
+                aria-label="Search catalog"
+                className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+              >
+                <SearchIcon className="w-4 h-4" />
               </button>
-              {search && (
+              <input
+                type="text"
+                placeholder={t('search_placeholder')}
+                value={searchDraft}
+                onChange={(e) => setSearchDraft(e.target.value)}
+                className="w-full bg-[#090b12] border border-white/[0.09] hover:border-white/[0.18] focus:border-rose-500/70 focus:ring-4 focus:ring-rose-500/10 rounded-xl py-2.5 pl-10 pr-8 text-sm text-white placeholder-slate-500 focus:outline-none transition-all"
+              />
+              {searchDraft && (
                 <button
                   type="button"
-                  onClick={() => { setSearch(''); setCurrentPage(1); setSearchParams(platform ? { platform } : {}); }}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 hover:text-white text-xs"
-                  title="Clear search"
+                  onClick={() => {
+                    setSearchDraft('');
+                    setCurrentPage(1);
+                    setSearchParams(platform ? { platform } : {});
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+                  aria-label="Clear search"
                 >
-                  ✕
+                  <XIcon className="w-3 h-3" />
                 </button>
               )}
             </form>
           </div>
-        </div>
+        </section>
 
-        {/* SECTION HEADER */}
-        <div className="flex flex-wrap justify-between items-center mb-6 gap-2">
-          <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight uppercase flex items-center gap-3">
-            {platform ? `${platform} Games` : t('best_seller')}
-            <span className="text-xs bg-rose-600/15 border border-rose-500/20 text-rose-400 px-3 py-1 rounded-full font-bold">
-              {totalItems || products.length} Games
+        {/* SECTION HEADER & ACTIVE FILTERS */}
+        <div className="flex flex-wrap justify-between items-center mb-6 gap-3">
+          <div className="flex items-center gap-3">
+            <h2 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight">
+              {platform ? `${platform} Games` : t('best_seller')}
+            </h2>
+            <span className="text-xs bg-white/[0.05] border border-white/[0.09] text-slate-300 px-3 py-1 rounded-full font-bold tabular-nums">
+              {totalItems || products.length} {t('item')}
             </span>
-          </h2>
+          </div>
 
-          {(search || platform || sortBy !== 'default') && (
+          {hasActiveFilters && (
             <button
+              type="button"
               onClick={handleClearFilters}
-              className="text-xs font-bold text-gray-400 hover:text-rose-400 transition-colors flex items-center gap-1"
+              className="text-xs font-bold text-slate-400 hover:text-rose-400 bg-white/[0.04] hover:bg-rose-500/10 border border-white/[0.07] hover:border-rose-500/25 px-3.5 py-1.5 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer"
             >
-              ✕ Reset filters
+              <XIcon className="w-3.5 h-3.5" />
+              {t('reset_filters')}
             </button>
           )}
         </div>
 
         {/* PRODUCT GRID */}
         {loading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
             {Array.from({ length: 10 }).map((_, idx) => (
-              <div key={idx} className="bg-[#161821] rounded-2xl overflow-hidden border border-gray-800/80 animate-pulse flex flex-col">
-                <div className="w-full aspect-[3/4] bg-gray-800/60" />
+              <div
+                key={idx}
+                className="glass-card rounded-2xl overflow-hidden flex flex-col"
+              >
+                <div className="w-full aspect-[3/4] skeleton-shimmer" />
                 <div className="p-4 space-y-3">
-                  <div className="h-4 bg-gray-800 rounded w-3/4" />
-                  <div className="h-3 bg-gray-800/80 rounded w-1/3" />
-                  <div className="pt-3 border-t border-gray-800 flex justify-between items-center">
-                    <div className="h-6 bg-gray-800 rounded w-16" />
-                    <div className="h-8 bg-gray-800 rounded-full w-20" />
+                  <div className="h-4 w-16 rounded-md skeleton-shimmer" />
+                  <div className="h-4 w-4/5 rounded-md skeleton-shimmer" />
+                  <div className="pt-3 border-t border-white/[0.06] flex justify-between items-center">
+                    <div className="h-6 w-20 rounded-md skeleton-shimmer" />
+                    <div className="h-8 w-16 rounded-xl skeleton-shimmer" />
                   </div>
                 </div>
               </div>
             ))}
           </div>
         ) : sortedProducts.length === 0 ? (
-          <div className="flex flex-col items-center justify-center py-20 bg-[#161821] rounded-2xl border border-gray-800 text-center px-4">
-            <div className="text-4xl mb-3">🎮</div>
-            <p className="text-white font-bold text-lg mb-1">No games matching your filter</p>
-            <p className="text-gray-500 text-sm mb-6">Try searching with different keywords or clearing your active filters.</p>
+          <div className="glass-panel rounded-3xl py-20 px-6 text-center flex flex-col items-center justify-center animate-fadeIn">
+            <div className="w-16 h-16 rounded-2xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-slate-400 mb-5">
+              <GamepadIcon className="w-8 h-8" />
+            </div>
+            <h3 className="text-xl font-display font-bold text-white mb-2">
+              {t('no_games_title')}
+            </h3>
+            <p className="text-slate-400 text-sm max-w-md mb-7">
+              {t('no_games_desc')}
+            </p>
             <button
+              type="button"
               onClick={handleClearFilters}
-              className="px-6 py-2.5 bg-rose-600 hover:bg-rose-500 text-white text-xs font-black uppercase tracking-wider rounded-full transition-colors"
+              className="px-6 py-2.5 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-bold uppercase tracking-wider rounded-xl transition-all shadow-lg shadow-rose-600/25 cursor-pointer"
             >
-              Show All Games
+              {t('show_all_games')}
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
             {sortedProducts.map((product) => {
               const plat = product.platform || 'Steam';
-              const platBadgeClass = PLATFORM_STYLES[plat] || 'bg-gray-800 text-gray-300 border-gray-700';
-              const netPrice = product.price - (product.price * (product.discount_percent || 0) / 100);
+              const discount = product.discount_percent || 0;
+              const netPrice = getNetPrice(product.price, discount);
+              const outOfStock = product.stock_quantity <= 0;
+              const lowStock = product.stock_quantity > 0 && product.stock_quantity <= 5;
 
               return (
-                <div
+                <article
                   key={product.id}
-                  className="bg-[#161821] rounded-2xl group flex flex-col overflow-hidden transition-all duration-300 hover:shadow-[0_12px_35px_-10px_rgba(225,29,72,0.28)] hover:-translate-y-1.5 relative border border-gray-800/90 hover:border-rose-500/40"
+                  className="glass-card rounded-2xl group flex flex-col overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:border-rose-500/35 hover:shadow-[0_22px_50px_-18px_rgba(244,63,94,0.32)]"
                 >
-                  <div 
+                  {/* Game Cover */}
+                  <div
                     onClick={() => navigate(`/product/${product.id}`)}
-                    className="w-full aspect-[3/4] relative overflow-hidden bg-[#0b0c10] cursor-pointer"
+                    className="w-full aspect-[3/4] relative overflow-hidden bg-[#0a0c14] cursor-pointer"
                   >
-                    <img 
-                      src={product.image_url ? (product.image_url.startsWith('/') ? `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}${product.image_url}` : product.image_url) : 'https://via.placeholder.com/300x400/1e293b/94a3b8'} 
-                      alt={product.name} 
+                    <img
+                      src={resolveImageUrl(product.image_url)}
+                      alt={product.name}
                       loading="lazy"
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" 
+                      onError={handleImageError}
+                      className={`w-full h-full object-cover transition-transform duration-500 ${
+                        outOfStock ? 'grayscale opacity-60' : 'group-hover:scale-105'
+                      }`}
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-[#161821] via-transparent to-transparent opacity-60 pointer-events-none" />
-                    
-                    {product.discount_percent > 0 && (
-                      <div className="absolute top-3 left-3 bg-rose-600 text-white text-xs font-black px-2.5 py-1 rounded-lg shadow-lg z-10">
-                        -{product.discount_percent}%
+                    <div className="absolute inset-0 bg-gradient-to-t from-[#0e111b] via-transparent to-black/20 pointer-events-none" />
+
+                    {/* Discount Ribbon */}
+                    {discount > 0 && (
+                      <div className="absolute top-3 left-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white text-[11px] font-extrabold tabular-nums px-2.5 py-1 rounded-lg shadow-lg ring-1 ring-white/20 z-10 inline-flex items-center gap-1">
+                        <TagIcon className="w-3 h-3" />-{discount}%
                       </div>
                     )}
 
-                    {product.stock_quantity > 0 && product.stock_quantity <= 5 && (
-                      <div className="absolute top-3 right-3 bg-amber-500/90 backdrop-blur-sm text-black text-[10px] font-black px-2 py-0.5 rounded-md shadow z-10">
+                    {/* Low Stock Pill */}
+                    {lowStock && (
+                      <div className="absolute top-3 right-3 bg-amber-400/95 backdrop-blur-sm text-slate-950 text-[10px] font-extrabold tabular-nums px-2 py-0.5 rounded-md shadow z-10">
                         {product.stock_quantity} LEFT
                       </div>
                     )}
-                    
-                    {product.stock_quantity <= 0 && (
-                      <div className="absolute inset-0 bg-black/70 backdrop-blur-[2px] flex items-center justify-center z-20">
-                        <span className="bg-[#0b0c10]/90 text-rose-500 text-xs font-black px-4 py-2 rounded-full border border-rose-500/40 shadow-2xl tracking-wider">
-                          OUT OF STOCK
+
+                    {/* Out of Stock Overlay */}
+                    {outOfStock ? (
+                      <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-20">
+                        <span className="bg-[#090b12]/95 text-rose-400 text-[11px] font-extrabold px-4 py-1.5 rounded-full border border-rose-500/35 tracking-wider uppercase shadow-2xl">
+                          {t('out_of_stock')}
                         </span>
+                      </div>
+                    ) : (
+                      <div className="absolute inset-x-3 bottom-3 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 transition-all duration-300 z-10 pointer-events-none">
+                        <div className="bg-black/70 backdrop-blur-md border border-white/15 rounded-xl py-1.5 text-center text-[11px] font-bold text-white tracking-wide">
+                          View Details
+                        </div>
                       </div>
                     )}
                   </div>
-                  
-                  <div className="p-4 flex flex-col flex-grow relative z-30 bg-[#161821]">
+
+                  {/* Card Info */}
+                  <div className="p-3.5 sm:p-4 flex flex-col flex-grow bg-gradient-to-b from-[#111523]/95 to-[#0d101b]">
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className={`text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded border ${platBadgeClass}`}>
-                        {plat}
-                      </span>
+                      <PlatformBadge platform={plat} compact />
                       {product.category?.name && (
-                        <span className="text-[10px] text-gray-500 font-bold truncate">
+                        <span className="text-[10px] text-slate-500 font-semibold truncate">
                           {product.category.name}
                         </span>
                       )}
                     </div>
 
                     <h3
-                      onClick={() => navigate(`/product/${product.id}`)} 
-                      className="text-sm md:text-base font-bold text-white line-clamp-1 group-hover:text-rose-400 transition-colors cursor-pointer mb-3"
+                      onClick={() => navigate(`/product/${product.id}`)}
+                      className="text-sm sm:text-[15px] font-bold text-white line-clamp-1 group-hover:text-rose-400 transition-colors cursor-pointer mb-3"
                       title={product.name}
                     >
                       {product.name}
                     </h3>
 
-                    <div className="mt-auto pt-3 border-t border-gray-800/80 flex justify-between items-end gap-2">
-                      <div className="flex flex-col">
-                        {product.discount_percent > 0 ? (
-                          <span className="text-gray-500 text-[11px] line-through leading-none mb-1">
-                            ฿{product.price.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    <div className="mt-auto pt-3 border-t border-white/[0.06] flex justify-between items-end gap-2">
+                      <div className="flex flex-col min-w-0">
+                        {discount > 0 ? (
+                          <span className="text-slate-500 text-[11px] line-through leading-none mb-1 tabular-nums">
+                            {formatCurrency(product.price)}
                           </span>
-                        ) : <div className="h-3.5" />}
-                        <span className="text-lg font-black text-white leading-none">
-                          ฿{netPrice.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        ) : (
+                          <div className="h-3.5" />
+                        )}
+                        <span className="text-base sm:text-lg font-display font-bold text-white leading-none tabular-nums">
+                          {formatCurrency(netPrice)}
                         </span>
                       </div>
-                      
-                      <div className="flex gap-1.5">
-                        <button 
+
+                      <div className="flex items-center gap-1.5 flex-shrink-0">
+                        <button
+                          type="button"
                           onClick={() => addToCart(product, false)}
-                          disabled={product.stock_quantity <= 0}
-                          className="w-8 h-8 rounded-full bg-gray-800 hover:bg-rose-600 text-gray-300 hover:text-white flex items-center justify-center transition-all disabled:opacity-40 cursor-pointer"
+                          disabled={outOfStock}
+                          className="w-8 h-8 rounded-xl bg-white/[0.06] hover:bg-rose-600 border border-white/[0.08] hover:border-rose-500 text-slate-300 hover:text-white flex items-center justify-center transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer active:scale-95"
                           title={t('add_to_cart')}
                         >
-                          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M12 4v16m8-8H4"></path></svg>
+                          <PlusIcon className="w-4 h-4" />
                         </button>
-                        <button 
+                        <button
+                          type="button"
                           onClick={() => addToCart(product, true)}
-                          disabled={product.stock_quantity <= 0}
-                          className="bg-white hover:bg-emerald-400 text-black text-xs font-black px-3.5 h-8 rounded-full transition-all disabled:opacity-40 cursor-pointer active:scale-95"
+                          disabled={outOfStock}
+                          className="bg-white hover:bg-emerald-400 text-slate-950 text-xs font-extrabold px-3 h-8 rounded-xl transition-all disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer active:scale-95 shadow-sm"
                         >
                           {t('buy')}
                         </button>
                       </div>
                     </div>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -412,42 +604,66 @@ export default function Products() {
 
         {/* PAGINATION */}
         {totalPages > 1 && (
-          <div className="flex justify-center items-center mt-12 gap-4">
-            <button 
-              onClick={() => { setCurrentPage(prev => Math.max(prev - 1, 1)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
-              disabled={currentPage === 1} 
-              className="px-6 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-full text-gray-400 hover:text-white hover:border-gray-600 disabled:opacity-40 transition-all shadow-lg cursor-pointer"
+          <div className="flex justify-center items-center mt-12 gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentPage((prev) => Math.max(prev - 1, 1));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              disabled={currentPage === 1}
+              className="px-4 sm:px-5 py-2.5 glass-card hover:border-white/20 text-xs sm:text-sm font-bold rounded-xl text-slate-300 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition-all inline-flex items-center gap-1.5 cursor-pointer"
             >
-              ← Previous
+              <ChevronLeftIcon className="w-4 h-4" />
+              Previous
             </button>
-            <div className="text-sm font-black text-gray-400 bg-[#161821] px-5 py-2.5 rounded-full border border-gray-800">
+
+            <div className="text-xs sm:text-sm font-bold text-slate-400 glass-card px-5 py-2.5 rounded-xl tabular-nums">
               Page <span className="text-white">{currentPage}</span> of {totalPages}
             </div>
-            <button 
-              onClick={() => { setCurrentPage(prev => Math.min(prev + 1, totalPages)); window.scrollTo({ top: 0, behavior: 'smooth' }); }} 
-              disabled={currentPage === totalPages} 
-              className="px-6 py-2.5 bg-[#161821] border border-gray-800 text-sm font-bold rounded-full text-gray-400 hover:text-white hover:border-gray-600 disabled:opacity-40 transition-all shadow-lg cursor-pointer"
+
+            <button
+              type="button"
+              onClick={() => {
+                setCurrentPage((prev) => Math.min(prev + 1, totalPages));
+                window.scrollTo({ top: 0, behavior: 'smooth' });
+              }}
+              disabled={currentPage === totalPages}
+              className="px-4 sm:px-5 py-2.5 glass-card hover:border-white/20 text-xs sm:text-sm font-bold rounded-xl text-slate-300 hover:text-white disabled:opacity-35 disabled:cursor-not-allowed transition-all inline-flex items-center gap-1.5 cursor-pointer"
             >
-              Next →
+              Next
+              <ChevronRightIcon className="w-4 h-4" />
             </button>
           </div>
         )}
+      </main>
 
-      </div>
-
-      {/* FOOTER */}
-      <footer className="border-t border-gray-800/80 bg-[#08090c] mt-20 py-10 px-6">
-        <div className="max-w-[1400px] mx-auto flex flex-col sm:flex-row justify-between items-center gap-4 text-xs text-gray-500">
-          <div className="flex items-center gap-3">
-            <span className="text-lg font-black text-white tracking-tighter">
-              DGKeys<span className="text-rose-600">.</span>
-            </span>
-            <span>© {new Date().getFullYear()} Digital Game Key Storefront. All rights reserved.</span>
+      {/* STOREFRONT FOOTER */}
+      <footer className="border-t border-white/[0.06] bg-[#05060a] mt-auto">
+        <div className="max-w-[1400px] mx-auto px-4 sm:px-6 py-10 flex flex-col md:flex-row justify-between items-start md:items-center gap-6">
+          <div className="space-y-2">
+            <BrandLogo size="sm" onClick={() => navigate('/products')} />
+            <p className="text-xs text-slate-500 max-w-sm">
+              © {new Date().getFullYear()} DGKeys Digital Storefront. Instant activation keys with safe stock reservation.
+            </p>
           </div>
-          <div className="flex gap-6 font-bold">
-            <span onClick={() => navigate('/products')} className="hover:text-gray-300 cursor-pointer">Catalog</span>
-            <span onClick={() => navigate('/cart')} className="hover:text-gray-300 cursor-pointer">Cart</span>
-            <span onClick={() => navigate('/my-orders')} className="hover:text-gray-300 cursor-pointer">My Orders</span>
+
+          <div className="flex flex-wrap items-center gap-6 text-xs font-bold text-slate-400">
+            <button type="button" onClick={() => handlePlatformChange('')} className="hover:text-white transition-colors cursor-pointer">
+              All Games
+            </button>
+            <button type="button" onClick={() => handlePlatformChange('Steam')} className="hover:text-white transition-colors cursor-pointer">
+              Steam
+            </button>
+            <button type="button" onClick={() => handlePlatformChange('Epic')} className="hover:text-white transition-colors cursor-pointer">
+              Epic Games
+            </button>
+            <button type="button" onClick={() => navigate('/cart')} className="hover:text-white transition-colors cursor-pointer">
+              {t('my_cart')}
+            </button>
+            <button type="button" onClick={() => navigate('/my-orders')} className="hover:text-white transition-colors cursor-pointer">
+              {t('my_orders')}
+            </button>
           </div>
         </div>
       </footer>

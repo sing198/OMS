@@ -1,118 +1,172 @@
 import { useState, useEffect } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import ConfirmModal from '../components/ConfirmModal';
+import {
+  SearchIcon,
+  EyeIcon,
+  ShieldCheckIcon,
+  XIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from '../components/Icons';
+import { API_URL, formatCurrency } from '../utils/media';
+
+function getInitialTokenInfo() {
+  const token = localStorage.getItem('token');
+  if (!token) return { id: null, role: null };
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    return {
+      id: Number(payload.user_id || payload.id),
+      role: payload.role?.toLowerCase() || null,
+    };
+  } catch {
+    return { id: null, role: null };
+  }
+}
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([]);
   const [loading, setLoading] = useState(true);
 
-  // State สำหรับ Search & Filter และ Pagination (อิง Backend)
   const [searchTerm, setSearchTerm] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [totalItems, setTotalItems] = useState(0);
   const itemsPerPage = 10;
 
-  // State สำหรับ Order History Modal
+  const [selectedUser, setSelectedUser] = useState(null);
   const [selectedUserOrders, setSelectedUserOrders] = useState(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalLoading, setModalLoading] = useState(false);
 
-  const [currentAdminId, setCurrentAdminId] = useState(null);
-  const [userRole, setUserRole] = useState(null);
+  const [confirmState, setConfirmState] = useState(null); // { type: 'role' | 'ban', user }
+  const [actionLoading, setActionLoading] = useState(false);
+
+  const [tokenInfo] = useState(getInitialTokenInfo);
+  const currentAdminId = tokenInfo.id;
+  const userRole = tokenInfo.role;
 
   useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (token) {
+    let active = true;
+    const load = async () => {
+      const token = localStorage.getItem('token');
       try {
-        const payload = JSON.parse(atob(token.split('.')[1]));
-        setCurrentAdminId(Number(payload.user_id || payload.id));
-        setUserRole(payload.role?.toLowerCase());
+        let url = `${API_URL}/admin/users?page=${currentPage}&limit=${itemsPerPage}&search=${encodeURIComponent(
+          appliedSearch || ''
+        )}`;
+        if (roleFilter && roleFilter !== 'all') {
+          url += `&role=${encodeURIComponent(roleFilter)}`;
+        }
+
+        const response = await axios.get(url, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!active) return;
+
+        const dataWithStatus = (response.data.data || []).map((user) => ({
+          ...user,
+          status: user.status || 'Active',
+        }));
+
+        setUsers(dataWithStatus);
+        setTotalPages(response.data.meta?.total_pages || 1);
+        setTotalItems(response.data.meta?.total || 0);
       } catch {
-        // ignore invalid token format
+        if (active) toast.error('ไม่สามารถดึงข้อมูลผู้ใช้ได้');
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    load();
+    return () => {
+      active = false;
+    };
+  }, [currentPage, appliedSearch, roleFilter]);
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen]);
+
+  const executeConfirmAction = async () => {
+    if (!confirmState) return;
+    setActionLoading(true);
+    const token = localStorage.getItem('token');
+    const { type, user } = confirmState;
+
+    if (type === 'role') {
+      const nextRole = user.role === 'admin' ? 'customer' : 'admin';
+      const loadingToast = toast.loading('กำลังอัปเดตสิทธิ์...');
+      try {
+        await axios.put(
+          `${API_URL}/admin/users/${user.id}/role`,
+          { role: nextRole },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        toast.success('เปลี่ยนสิทธิ์ผู้ใช้เรียบร้อย', { id: loadingToast });
+        setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, role: nextRole } : u)));
+        setConfirmState(null);
+      } catch (error) {
+        toast.error('ทำรายการไม่สำเร็จ: ' + (error.response?.data?.error || error.message), {
+          id: loadingToast,
+        });
+      } finally {
+        setActionLoading(false);
+      }
+      return;
+    }
+
+    if (type === 'ban') {
+      const nextStatus = user.status === 'Banned' ? 'Active' : 'Banned';
+      const loadingToast = toast.loading(
+        nextStatus === 'Banned' ? 'กำลังดำเนินการแบน...' : 'กำลังปลดแบน...'
+      );
+      try {
+        await axios.put(
+          `${API_URL}/admin/users/${user.id}/status`,
+          { status: nextStatus },
+          { headers: { Authorization: `Bearer ${token}` } }
+        );
+        toast.success(
+          nextStatus === 'Banned' ? 'ระงับการใช้งานเรียบร้อยแล้ว' : 'ปลดแบนเรียบร้อยแล้ว',
+          { id: loadingToast }
+        );
+        setUsers((prev) => prev.map((u) => (u.id === user.id ? { ...u, status: nextStatus } : u)));
+        setConfirmState(null);
+      } catch (error) {
+        toast.error('ทำรายการไม่สำเร็จ: ' + (error.response?.data?.error || error.message), {
+          id: loadingToast,
+        });
+      } finally {
+        setActionLoading(false);
       }
     }
-    fetchUsers(token, currentPage, searchTerm, roleFilter);
-  }, [currentPage, roleFilter]); // เรียกใหม่เมื่อเปลี่ยนหน้าหรือกรอง Role
-
-  const fetchUsers = async (token, page, search, role = roleFilter) => {
-    setLoading(true);
-    try {
-      let url = `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/users?page=${page}&limit=${itemsPerPage}&search=${encodeURIComponent(search || '')}`;
-      if (role && role !== 'all') url += `&role=${encodeURIComponent(role)}`;
-
-      const response = await axios.get(url, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      const dataWithStatus = (response.data.data || []).map(user => ({
-        ...user,
-        status: user.status || 'Active' 
-      }));
-      
-      setUsers(dataWithStatus);
-      setTotalPages(response.data.meta?.total_pages || 1);
-      setTotalItems(response.data.meta?.total || 0);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงข้อมูลผู้ใช้ได้');
-      setLoading(false);
-    }
   };
 
-  const handleToggleRole = async (id, currentRole) => {
-    const nextRole = currentRole === 'admin' ? 'customer' : 'admin';
-    if (!window.confirm(`คุณต้องการเปลี่ยนสิทธิ์ผู้ใช้นี้ให้เป็น "${nextRole}" ใช่หรือไม่?`)) return;
-
-    const token = localStorage.getItem('token');
-    const loadingToast = toast.loading('กำลังอัปเดตสิทธิ์...');
-
-    try {
-      await axios.put(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/users/${id}/role`, { role: nextRole }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      
-      toast.success('เปลี่ยนสิทธิ์ผู้ใช้เรียบร้อย', { id: loadingToast });
-      setUsers(users.map(u => u.id === id ? { ...u, role: nextRole } : u));
-    } catch (error) {
-      toast.error('ทำรายการไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
-    }
-  };
-
-  const handleToggleBan = async (id, currentStatus, name) => {
-    const nextStatus = currentStatus === 'Banned' ? 'Active' : 'Banned';
-    if (!window.confirm(`คุณแน่ใจหรือไม่ว่าต้องการ ${nextStatus === 'Banned' ? 'ระงับการใช้งาน' : 'ปลดแบน'} คุณ "${name}"?`)) return;
-
-    const token = localStorage.getItem('token');
-    const loadingToast = toast.loading(nextStatus === 'Banned' ? 'กำลังดำเนินการแบน...' : 'กำลังปลดแบน...');
-
-    try {
-      await axios.put(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/users/${id}/status`, { status: nextStatus }, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-
-      toast.success(nextStatus === 'Banned' ? 'ระงับการใช้งานเรียบร้อยแล้ว' : 'ปลดแบนเรียบร้อยแล้ว', { id: loadingToast });
-      setUsers(users.map(u => u.id === id ? { ...u, status: nextStatus } : u));
-    } catch (error) {
-      toast.error('ทำรายการไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
-    }
-  };
-
-  const handleViewOrderHistory = async (userId) => {
+  const handleViewOrderHistory = async (user) => {
+    setSelectedUser(user);
     setModalLoading(true);
     setIsModalOpen(true);
     const token = localStorage.getItem('token');
 
     try {
-      const response = await axios.get(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/orders?limit=100&user_id=${userId}`, {
-        headers: { Authorization: `Bearer ${token}` }
+      const response = await axios.get(`${API_URL}/orders?limit=100&user_id=${user.id}`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
       setSelectedUserOrders(response.data.data || []);
-      setModalLoading(false);
     } catch {
       toast.error('ไม่สามารถเรียกดูประวัติคำสั่งซื้อได้');
       setIsModalOpen(false);
+    } finally {
       setModalLoading(false);
     }
   };
@@ -120,165 +174,371 @@ export default function AdminUsers() {
   const handleSearchSubmit = (e) => {
     e.preventDefault();
     setCurrentPage(1);
-    fetchUsers(localStorage.getItem('token'), 1, searchTerm, roleFilter);
+    setAppliedSearch(searchTerm);
   };
 
-  const filteredUsers = users;
+  const getOrderStatusClass = (status) => {
+    const s = status?.toLowerCase();
+    if (['paid', 'delivered', 'shipped'].includes(s)) {
+      return 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25';
+    }
+    if (s === 'pending') return 'bg-amber-500/12 text-amber-300 border-amber-500/25';
+    if (s === 'cancelled') return 'bg-rose-500/12 text-rose-400 border-rose-500/25';
+    return 'bg-sky-500/12 text-sky-300 border-sky-500/25';
+  };
 
   return (
-    <>
-      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 border-b border-gray-800 pb-4 gap-4">
-        <h2 className="text-3xl font-black text-white uppercase tracking-tight">User Management</h2>
-        
-        <div className="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
-          <form onSubmit={handleSearchSubmit} className="relative">
-            <input 
-              type="text" 
-              placeholder="Search by name or email..." 
+    <div className="space-y-8">
+      {/* Header */}
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 pb-5 border-b border-white/[0.07]">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400 mb-1">
+            Accounts &amp; Permissions
+          </p>
+          <h2 className="text-3xl font-display font-bold text-white tracking-tight flex items-center gap-3">
+            User Management
+            <span className="text-xs font-bold text-slate-300 bg-white/[0.05] border border-white/[0.08] px-3 py-1 rounded-full tabular-nums">
+              {totalItems}
+            </span>
+          </h2>
+        </div>
+
+        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+          <div className="flex items-center gap-1 bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'admin', label: 'Admin' },
+              { id: 'customer', label: 'Customer' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setRoleFilter(tab.id);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  roleFilter === tab.id
+                    ? 'bg-rose-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <form onSubmit={handleSearchSubmit} className="relative flex-1 sm:w-64">
+            <button
+              type="submit"
+              aria-label="Search users"
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-500 hover:text-white cursor-pointer"
+            >
+              <SearchIcon className="w-4 h-4" />
+            </button>
+            <input
+              type="text"
+              placeholder="Search name or email..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full sm:w-64 bg-[#161821] border border-gray-800 rounded-xl py-2 px-4 pl-10 text-sm text-white focus:outline-none focus:border-rose-500 transition-colors placeholder-gray-600"
+              className="w-full bg-[#0e111b] border border-white/[0.09] focus:border-rose-500/70 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none"
             />
-            <button type="submit" className="absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-600 hover:text-white">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-            </button>
           </form>
-          <select 
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-            className="bg-[#161821] border border-gray-800 rounded-xl py-2 px-4 text-sm text-gray-300 focus:outline-none focus:border-rose-500 transition-colors cursor-pointer"
-          >
-            <option value="all">All Roles</option>
-            <option value="admin">Admin</option>
-            <option value="customer">Customer</option>
-          </select>
         </div>
       </header>
 
-      <div className="bg-[#161821] rounded-2xl border border-gray-800 overflow-hidden shadow-xl">
+      {/* Table */}
+      <div className="glass-panel rounded-3xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#0b0c10] text-gray-500 text-xs uppercase tracking-widest border-b border-gray-800">
-                <th className="p-4 font-bold text-center w-16">ID</th>
-                <th className="p-4 font-bold">Name</th>
-                <th className="p-4 font-bold">Email</th>
-                <th className="p-4 font-bold text-center">Role</th>
-                <th className="p-4 font-bold text-center">Status</th>
-                <th className="p-4 font-bold text-center">Actions</th>
-                <th className="p-4 font-bold text-right">Joined Date</th>
+              <tr className="bg-white/[0.025] text-slate-500 text-[11px] uppercase tracking-[0.15em] border-b border-white/[0.07]">
+                <th className="py-4 px-5 font-bold w-16 text-center">ID</th>
+                <th className="py-4 px-5 font-bold">User</th>
+                <th className="py-4 px-5 font-bold text-center">Role</th>
+                <th className="py-4 px-5 font-bold text-center">Status</th>
+                <th className="py-4 px-5 font-bold text-right">Joined</th>
+                <th className="py-4 px-5 font-bold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="text-sm">
+            <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr><td colSpan="7" className="p-8 text-center text-gray-500">Loading...</td></tr>
-              ) : filteredUsers.length === 0 ? (
-                <tr><td colSpan="7" className="p-8 text-center text-gray-500">No users found.</td></tr>
+                <tr>
+                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
+                    Loading users...
+                  </td>
+                </tr>
+              ) : users.length === 0 ? (
+                <tr>
+                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
+                    No users found.
+                  </td>
+                </tr>
               ) : (
-                filteredUsers.map(user => (
-                  <tr key={user.id} className="border-b border-gray-800/50 hover:bg-gray-800/30 transition-colors">
-                    <td className="p-4 text-center text-gray-500 font-bold">{user.id}</td>
-                    <td className="p-4 font-bold text-gray-200">{user.name}</td>
-                    <td className="p-4 text-gray-400">{user.email}</td>
-                    
-                    <td className="p-4 text-center">
-                      <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-widest 
-                          ${user.role === 'superadmin' ? 'bg-orange-500/20 text-orange-400 border border-orange-500/30' 
-                            : user.role === 'admin' ? 'bg-rose-500/20 text-rose-400 border border-rose-500/30' 
-                            : 'bg-gray-800 text-gray-400'}`}>
-                        {user.role}
-                      </span>
-                    </td>
+                users.map((user) => {
+                  const isSelf = Number(user.id) === currentAdminId;
+                  const canEditRole = !isSelf && userRole === 'superadmin';
+                  const canToggleBan =
+                    !isSelf &&
+                    !(userRole !== 'superadmin' && user.role?.toLowerCase() === 'superadmin');
 
-                    <td className="p-4 text-center">
-                      <span className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold ${user.status === 'Banned' ? 'bg-rose-500/10 text-rose-500 border border-rose-500/20' : 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'}`}>
-                        {user.status === 'Banned' ? 'BANNED' : 'ACTIVE'}
-                      </span>
-                    </td>
+                  return (
+                    <tr key={user.id} className="hover:bg-white/[0.025] transition-colors">
+                      <td className="py-4 px-5 text-center text-slate-500 font-mono text-xs font-bold">
+                        #{user.id}
+                      </td>
+                      <td className="py-4 px-5">
+                        <div className="flex items-center gap-3">
+                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-700 to-slate-800 border border-white/[0.08] flex items-center justify-center text-xs font-extrabold text-white flex-shrink-0">
+                            {(user.name || 'U').charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate flex items-center gap-2">
+                              {user.name}
+                              {isSelf && (
+                                <span className="text-[10px] font-bold text-sky-300 bg-sky-500/12 border border-sky-500/25 px-1.5 py-0.2 rounded">
+                                  You
+                                </span>
+                              )}
+                            </div>
+                            <div className="text-xs text-slate-400 truncate">{user.email}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="py-4 px-5 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                            user.role === 'superadmin'
+                              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                              : user.role === 'admin'
+                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                              : 'bg-white/[0.05] text-slate-300 border-white/[0.08]'
+                          }`}
+                        >
+                          {user.role === 'superadmin' && <ShieldCheckIcon className="w-3 h-3" />}
+                          {user.role}
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 text-center">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider border ${
+                            user.status === 'Banned'
+                              ? 'bg-rose-500/12 text-rose-400 border-rose-500/25'
+                              : 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              user.status === 'Banned' ? 'bg-rose-500' : 'bg-emerald-400'
+                            }`}
+                          />
+                          {user.status === 'Banned' ? 'Banned' : 'Active'}
+                        </span>
+                      </td>
+                      <td className="py-4 px-5 text-right text-slate-400 text-xs font-medium tabular-nums">
+                        {user.created_at || user.CreatedAt
+                          ? new Date(user.created_at || user.CreatedAt).toLocaleDateString()
+                          : 'N/A'}
+                      </td>
+                      <td className="py-4 px-5">
+                        <div className="flex justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleViewOrderHistory(user)}
+                            className="px-2.5 py-1.5 bg-white/[0.04] hover:bg-white/[0.1] border border-white/[0.08] text-slate-300 hover:text-white rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1 cursor-pointer"
+                            title="View Orders"
+                          >
+                            <EyeIcon className="w-3.5 h-3.5 text-sky-400" />
+                            Orders
+                          </button>
 
-                    <td className="p-4 text-center">
-                      <div className="flex justify-center gap-2">
-                        <button onClick={() => handleViewOrderHistory(user.id)} className="px-2 py-1.5 bg-[#0b0c10] border border-gray-800 hover:border-gray-600 text-gray-400 hover:text-white rounded-lg text-xs font-bold transition-all flex items-center gap-1" title="View Orders">
-                          👁️ Orders
-                        </button>
-                        
-                        <button onClick={() => handleToggleRole(user.id, user.role)} disabled={Number(user.id) === currentAdminId || userRole !== 'superadmin'} className={`px-2 py-1.5 border rounded-lg text-xs font-bold transition-colors ${(Number(user.id) === currentAdminId || userRole !== 'superadmin') ? 'bg-gray-800/50 border-gray-800 text-gray-600 cursor-not-allowed' : 'bg-[#0b0c10] border-gray-800 hover:bg-amber-600/20 hover:text-amber-400 text-gray-400'}`}>
-                          Role
-                        </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({ type: 'role', user })}
+                            disabled={!canEditRole}
+                            className={`px-2.5 py-1.5 border rounded-lg text-xs font-bold transition-all ${
+                              !canEditRole
+                                ? 'bg-white/[0.02] border-white/[0.05] text-slate-600 cursor-not-allowed'
+                                : 'bg-white/[0.04] border-white/[0.08] hover:bg-amber-500/15 hover:border-amber-500/30 hover:text-amber-300 text-slate-300 cursor-pointer'
+                            }`}
+                          >
+                            Role
+                          </button>
 
-                        <button onClick={() => handleToggleBan(user.id, user.status, user.name)} disabled={Number(user.id) === currentAdminId || (userRole !== 'superadmin' && user.role?.toLowerCase() === 'superadmin')} className={`px-2 py-1.5 border rounded-lg text-xs font-bold transition-colors ${(Number(user.id) === currentAdminId || (userRole !== 'superadmin' && user.role?.toLowerCase() === 'superadmin')) ? 'bg-gray-800/50 border-gray-800 text-gray-600 cursor-not-allowed' : user.status === 'Banned' ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-400 hover:bg-emerald-500 hover:text-black' : 'bg-rose-500/10 border-rose-500/20 text-rose-500 hover:bg-rose-600 hover:text-white'}`}>
-                          {user.status === 'Banned' ? 'Unban' : 'Ban'}
-                        </button>
-                      </div>
-                    </td>
-                    
-                    <td className="p-4 text-right text-gray-500 text-xs font-bold">
-                    {user.created_at || user.CreatedAt ? new Date(user.created_at || user.CreatedAt).toLocaleDateString() : 'N/A'}
-                    </td>
-                  </tr>
-                ))
+                          <button
+                            type="button"
+                            onClick={() => setConfirmState({ type: 'ban', user })}
+                            disabled={!canToggleBan}
+                            className={`px-2.5 py-1.5 border rounded-lg text-xs font-bold transition-all ${
+                              !canToggleBan
+                                ? 'bg-white/[0.02] border-white/[0.05] text-slate-600 cursor-not-allowed'
+                                : user.status === 'Banned'
+                                ? 'bg-emerald-500/10 border-emerald-500/25 text-emerald-300 hover:bg-emerald-500 hover:text-slate-950 cursor-pointer'
+                                : 'bg-rose-500/10 border-rose-500/25 text-rose-400 hover:bg-rose-600 hover:text-white cursor-pointer'
+                            }`}
+                          >
+                            {user.status === 'Banned' ? 'Unban' : 'Ban'}
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
         </div>
       </div>
 
+      {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex justify-between items-center mt-6 bg-[#161821] p-4 rounded-xl border border-gray-800">
-          <span className="text-xs font-bold text-gray-500 uppercase">
+        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 glass-card p-4 rounded-2xl">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider tabular-nums">
             Total {totalItems} Users
           </span>
-          <div className="flex gap-2">
-            <button onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
-              Previous
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+              disabled={currentPage === 1}
+              className="px-3.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs font-bold rounded-lg text-slate-300 hover:text-white disabled:opacity-35 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeftIcon className="w-3.5 h-3.5" />
+              Prev
             </button>
-            <div className="flex items-center px-4 text-sm font-black text-white">
-              Page {currentPage} of {totalPages}
+            <div className="px-3 text-xs font-bold text-slate-300 tabular-nums">
+              Page <span className="text-white">{currentPage}</span> of {totalPages}
             </div>
-            <button onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+              disabled={currentPage === totalPages}
+              className="px-3.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs font-bold rounded-lg text-slate-300 hover:text-white disabled:opacity-35 inline-flex items-center gap-1 cursor-pointer"
+            >
               Next
+              <ChevronRightIcon className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
       )}
 
+      {/* User Order History Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-fadeIn">
-          <div className="bg-[#161821] border border-gray-800 rounded-3xl w-full max-w-2xl overflow-hidden shadow-2xl flex flex-col max-h-[85vh]">
-            <div className="p-6 border-b border-gray-800 flex justify-between items-center">
-              <h3 className="text-xl font-black text-white uppercase tracking-tight">📄 Order History</h3>
-              <button onClick={() => setIsModalOpen(false)} className="text-gray-500 hover:text-white text-2xl font-bold transition-colors">&times;</button>
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fadeIn"
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className="glass-panel rounded-3xl w-full max-w-2xl overflow-hidden flex flex-col max-h-[85vh] animate-scaleIn"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="p-6 border-b border-white/[0.07] flex justify-between items-center bg-white/[0.02]">
+              <div>
+                <h3 className="text-xl font-display font-bold text-white">Order History</h3>
+                {selectedUser && (
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    {selectedUser.name} ({selectedUser.email})
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] text-slate-400 hover:text-white flex items-center justify-center cursor-pointer"
+              >
+                <XIcon className="w-4 h-4" />
+              </button>
             </div>
-            <div className="p-6 overflow-y-auto flex-1 space-y-4 custom-scrollbar">
+
+            <div className="p-6 overflow-y-auto flex-1 space-y-3 custom-scrollbar">
               {modalLoading ? (
-                <p className="text-center text-gray-500 py-10">Loading orders...</p>
+                <p className="text-center text-slate-500 py-10 font-semibold">Loading orders...</p>
               ) : !selectedUserOrders || selectedUserOrders.length === 0 ? (
-                <p className="text-center text-gray-500 py-10 font-bold">ผู้ใช้นี้ยังไม่มีประวัติการสั่งซื้อเกม</p>
+                <p className="text-center text-slate-500 py-10 font-semibold">
+                  ผู้ใช้นี้ยังไม่มีประวัติการสั่งซื้อเกม
+                </p>
               ) : (
-                selectedUserOrders.map(order => (
-                  <div key={order.id} className="bg-[#0b0c10] border border-gray-800 rounded-xl p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-4">
+                selectedUserOrders.map((order) => (
+                  <div
+                    key={order.id}
+                    className="bg-[#090b12] border border-white/[0.07] rounded-2xl p-4 flex flex-col sm:flex-row justify-between sm:items-center gap-3"
+                  >
                     <div>
-                      <span className="text-xs text-gray-500 font-bold uppercase tracking-wider block">Order ID</span>
-                      <span className="font-bold text-white text-base">#{order.id}</span>
-                      <span className="text-[10px] text-gray-500 font-bold block mt-1">Date: {new Date(order.created_at).toLocaleString()}</span>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-white text-sm">
+                          Order #{order.id}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold border uppercase ${getOrderStatusClass(
+                            order.status
+                          )}`}
+                        >
+                          {order.status}
+                        </span>
+                      </div>
+                      <span className="text-xs text-slate-500 block mt-1">
+                        {new Date(order.created_at).toLocaleString()}
+                      </span>
                     </div>
                     <div className="text-left sm:text-right">
-                      <span className="text-xs text-gray-500 font-bold uppercase tracking-wider block">Total Amount</span>
-                      <span className="font-black text-cyan-400 text-lg block">฿{(order.total_price || 0).toLocaleString()}</span>
-                      <span className="inline-block px-2 py-0.5 rounded text-[9px] font-black bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 mt-1 uppercase">
-                        {order.status}
+                      <span className="font-display font-bold text-white text-lg tabular-nums">
+                        {formatCurrency(order.total_price)}
                       </span>
                     </div>
                   </div>
                 ))
               )}
             </div>
-            <div className="p-4 border-t border-gray-800 bg-[#0b0c10] text-right">
-              <button onClick={() => setIsModalOpen(false)} className="px-6 py-2 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl text-sm transition-colors">CLOSE</button>
+
+            <div className="p-4 border-t border-white/[0.07] bg-white/[0.02] flex justify-end">
+              <button
+                type="button"
+                onClick={() => setIsModalOpen(false)}
+                className="px-6 py-2.5 bg-white/[0.07] hover:bg-white/[0.14] text-white font-bold rounded-xl text-xs uppercase tracking-wider transition-colors cursor-pointer"
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>
       )}
-    </>
+
+      <ConfirmModal
+        open={Boolean(confirmState)}
+        title={
+          confirmState?.type === 'role'
+            ? `Change Role for ${confirmState.user.name}?`
+            : confirmState?.user?.status === 'Banned'
+            ? `Unban ${confirmState?.user?.name}?`
+            : `Suspend ${confirmState?.user?.name}?`
+        }
+        description={
+          confirmState?.type === 'role'
+            ? `Switch this user's role from "${confirmState.user.role}" to "${
+                confirmState.user.role === 'admin' ? 'customer' : 'admin'
+              }". Changes take effect immediately.`
+            : confirmState?.user?.status === 'Banned'
+            ? 'This account will regain full access to sign in and place orders.'
+            : 'Suspended users are immediately blocked from authenticated API requests.'
+        }
+        confirmLabel={
+          confirmState?.type === 'role'
+            ? 'Update Role'
+            : confirmState?.user?.status === 'Banned'
+            ? 'Unban User'
+            : 'Ban User'
+        }
+        tone={
+          confirmState?.type === 'role'
+            ? 'warning'
+            : confirmState?.user?.status === 'Banned'
+            ? 'emerald'
+            : 'danger'
+        }
+        loading={actionLoading}
+        onConfirm={executeConfirmAction}
+        onCancel={() => setConfirmState(null)}
+      />
+    </div>
   );
 }

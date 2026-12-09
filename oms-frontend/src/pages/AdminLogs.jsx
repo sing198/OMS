@@ -1,112 +1,193 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
+import {
+  SearchIcon,
+  ShieldCheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+} from '../components/Icons';
+import { API_URL } from '../utils/media';
 
 export default function AdminLogs() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
-  
-  // State สำหรับ Search และ Pagination
+
   const [searchTerm, setSearchTerm] = useState('');
+  const [actionFilter, setActionFilter] = useState('all'); // 'all' | 'ban' | 'role' | 'other'
   const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 15;
 
   useEffect(() => {
+    const fetchLogs = async () => {
+      const token = localStorage.getItem('token');
+      try {
+        const response = await axios.get(`${API_URL}/admin/admin-logs`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        setLogs(response.data || []);
+      } catch {
+        toast.error('ไม่สามารถดึงประวัติการทำงานได้');
+      } finally {
+        setLoading(false);
+      }
+    };
+
     fetchLogs();
   }, []);
 
-  const fetchLogs = async () => {
-    const token = localStorage.getItem('token');
-    try {
-      const response = await axios.get(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/admin/admin-logs`, {
-        headers: { Authorization: `Bearer ${token}` }
-      });
-      setLogs(response.data);
-      setLoading(false);
-    } catch {
-      toast.error('ไม่สามารถดึงประวัติการทำงานได้');
-      setLoading(false);
-    }
-  };
+  const filteredLogs = useMemo(() => {
+    return logs.filter((log) => {
+      const action = (log.action || '').toUpperCase();
+      if (actionFilter === 'ban' && !action.includes('BAN')) return false;
+      if (actionFilter === 'role' && !action.includes('ROLE')) return false;
+      if (actionFilter === 'other' && (action.includes('BAN') || action.includes('ROLE'))) {
+        return false;
+      }
 
-  // กรองข้อมูลด้วยช่องค้นหา (หาจากชื่อแอดมิน หรือ Action)
-  const filteredLogs = logs.filter(log => 
-    (log.admin_name && log.admin_name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (log.action && log.action.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
+      if (!searchTerm.trim()) return true;
+      const q = searchTerm.toLowerCase();
+      return (
+        (log.admin_name && log.admin_name.toLowerCase().includes(q)) ||
+        (log.action && log.action.toLowerCase().includes(q)) ||
+        (log.details && log.details.toLowerCase().includes(q))
+      );
+    });
+  }, [logs, searchTerm, actionFilter]);
 
-  // คำนวณ Pagination
   const indexOfLastItem = currentPage * itemsPerPage;
   const indexOfFirstItem = indexOfLastItem - itemsPerPage;
   const currentItems = filteredLogs.slice(indexOfFirstItem, indexOfLastItem);
   const totalPages = Math.ceil(filteredLogs.length / itemsPerPage);
 
-  // ฟังก์ชันช่วยกำหนดสีป้าย Tag ตามประเภทของ Action
-  const getActionBadge = (action) => {
-    if (action.includes('BAN')) return 'bg-rose-500/10 text-rose-500 border-rose-500/20';
-    if (action.includes('ROLE')) return 'bg-amber-500/10 text-amber-500 border-amber-500/20';
-    return 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
+  const getActionBadge = (action = '') => {
+    const up = action.toUpperCase();
+    if (up.includes('BAN') || up.includes('DELETE') || up.includes('DEACTIVATE')) {
+      return 'bg-rose-500/12 text-rose-300 border-rose-500/25';
+    }
+    if (up.includes('ROLE') || up.includes('UPDATE')) {
+      return 'bg-amber-500/12 text-amber-300 border-amber-500/25';
+    }
+    return 'bg-sky-500/12 text-sky-300 border-sky-500/25';
   };
 
   return (
-    <>
-      <header className="flex flex-col sm:flex-row justify-between items-start sm:items-end mb-8 border-b border-gray-800 pb-4 gap-4">
+    <div className="space-y-8">
+      {/* Header */}
+      <header className="flex flex-col lg:flex-row justify-between items-start lg:items-end gap-4 pb-5 border-b border-white/[0.07]">
         <div>
-          <h2 className="text-3xl font-black text-white uppercase tracking-tight">System Logs</h2>
-          <p className="text-gray-500 text-sm mt-1 font-bold">บันทึกประวัติการทำงานของแอดมินระบบ (Super Admin View)</p>
+          <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400 mb-1 inline-flex items-center gap-1.5">
+            <ShieldCheckIcon className="w-3.5 h-3.5" />
+            Super Admin Audit Trail
+          </p>
+          <h2 className="text-3xl font-display font-bold text-white tracking-tight flex items-center gap-3">
+            System Logs
+            <span className="text-xs font-bold text-slate-300 bg-white/[0.05] border border-white/[0.08] px-3 py-1 rounded-full tabular-nums">
+              {filteredLogs.length}
+            </span>
+          </h2>
+          <p className="text-slate-400 text-xs sm:text-sm mt-1">
+            บันทึกประวัติการทำงานของแอดมินระบบแบบเรียลไทม์
+          </p>
         </div>
-        
-        {/* ช่องค้นหา */}
-        <div className="relative w-full sm:w-64">
-          <input 
-            type="text" 
-            placeholder="Search by Admin or Action..." 
-            value={searchTerm}
-            onChange={(e) => { setSearchTerm(e.target.value); setCurrentPage(1); }}
-            className="w-full bg-[#161821] border border-gray-800 rounded-xl py-2 px-4 pl-10 text-sm text-white focus:outline-none focus:border-rose-500 transition-colors placeholder-gray-600"
-          />
-          <svg className="w-4 h-4 text-gray-600 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
+
+        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+          <div className="flex items-center gap-1 bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'ban', label: 'Bans' },
+              { id: 'role', label: 'Roles' },
+              { id: 'other', label: 'Other' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  setActionFilter(tab.id);
+                  setCurrentPage(1);
+                }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  actionFilter === tab.id
+                    ? 'bg-rose-600 text-white'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative flex-1 sm:w-64">
+            <SearchIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder="Search Admin, Action, Details..."
+              value={searchTerm}
+              onChange={(e) => {
+                setSearchTerm(e.target.value);
+                setCurrentPage(1);
+              }}
+              className="w-full bg-[#0e111b] border border-white/[0.09] focus:border-rose-500/70 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none"
+            />
+          </div>
         </div>
       </header>
 
-      {/* ตารางแสดง Log */}
-      <div className="bg-[#161821] rounded-2xl border border-gray-800 overflow-hidden shadow-xl">
+      {/* Logs Table */}
+      <div className="glass-panel rounded-3xl overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="bg-[#0b0c10] text-gray-500 text-xs uppercase tracking-widest border-b border-gray-800">
-                <th className="p-4 font-bold text-center w-16">ID</th>
-                <th className="p-4 font-bold">Date & Time</th>
-                <th className="p-4 font-bold">Admin</th>
-                <th className="p-4 font-bold text-center">Action</th>
-                <th className="p-4 font-bold">Target ID</th>
-                <th className="p-4 font-bold">Details</th>
+              <tr className="bg-white/[0.025] text-slate-500 text-[11px] uppercase tracking-[0.15em] border-b border-white/[0.07]">
+                <th className="py-4 px-5 font-bold text-center w-16">ID</th>
+                <th className="py-4 px-5 font-bold">Timestamp</th>
+                <th className="py-4 px-5 font-bold">Admin</th>
+                <th className="py-4 px-5 font-bold text-center">Action</th>
+                <th className="py-4 px-5 font-bold text-center">Target</th>
+                <th className="py-4 px-5 font-bold">Details</th>
               </tr>
             </thead>
-            <tbody className="text-sm">
+            <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr><td colSpan="6" className="p-8 text-center text-gray-500">Loading logs...</td></tr>
+                <tr>
+                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
+                    Loading logs...
+                  </td>
+                </tr>
               ) : currentItems.length === 0 ? (
-                <tr><td colSpan="6" className="p-8 text-center text-gray-500">No records found.</td></tr>
+                <tr>
+                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
+                    No records found.
+                  </td>
+                </tr>
               ) : (
-                currentItems.map(log => (
-                  <tr key={log.id} className="border-b border-gray-800/50 hover:bg-gray-800/30 transition-colors">
-                    <td className="p-4 text-center text-gray-500 font-bold">#{log.id}</td>
-                    <td className="p-4 text-gray-400 font-bold text-xs">
+                currentItems.map((log) => (
+                  <tr key={log.id} className="hover:bg-white/[0.025] transition-colors">
+                    <td className="py-4 px-5 text-center text-slate-500 font-mono text-xs font-bold">
+                      #{log.id}
+                    </td>
+                    <td className="py-4 px-5 text-slate-400 font-mono text-xs whitespace-nowrap">
                       {new Date(log.created_at).toLocaleString()}
                     </td>
-                    <td className="p-4 font-bold text-white">
-                      {log.admin_name} <span className="text-gray-600 text-[10px] ml-1">(ID: {log.admin_id})</span>
+                    <td className="py-4 px-5 whitespace-nowrap">
+                      <span className="font-bold text-white">{log.admin_name}</span>
+                      <span className="text-slate-500 font-mono text-[11px] ml-1.5">
+                        #{log.admin_id}
+                      </span>
                     </td>
-                    <td className="p-4 text-center">
-                      <span className={`px-2.5 py-0.5 rounded border text-[10px] font-black uppercase tracking-widest ${getActionBadge(log.action)}`}>
+                    <td className="py-4 px-5 text-center">
+                      <span
+                        className={`inline-block px-2.5 py-0.5 rounded-md border text-[10px] font-mono font-bold uppercase tracking-wider ${getActionBadge(
+                          log.action
+                        )}`}
+                      >
                         {log.action}
                       </span>
                     </td>
-                    <td className="p-4 text-gray-300 font-bold text-center">
-                      {log.target_id || '-'}
+                    <td className="py-4 px-5 text-center font-mono text-xs text-slate-300 font-bold">
+                      {log.target_id || '—'}
                     </td>
-                    <td className="p-4 text-gray-400 text-xs font-medium">
+                    <td className="py-4 px-5 text-slate-400 text-xs max-w-md">
                       {log.details}
                     </td>
                   </tr>
@@ -119,17 +200,36 @@ export default function AdminLogs() {
 
       {/* Pagination */}
       {totalPages > 1 && (
-        <div className="flex justify-between items-center mt-6 bg-[#161821] p-4 rounded-xl border border-gray-800">
-          <span className="text-xs font-bold text-gray-500 uppercase">
-            Showing {indexOfFirstItem + 1} to {Math.min(indexOfLastItem, filteredLogs.length)} of {filteredLogs.length} Entries
+        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 glass-card p-4 rounded-2xl">
+          <span className="text-xs font-bold text-slate-500 uppercase tracking-wider tabular-nums">
+            Showing {indexOfFirstItem + 1}–{Math.min(indexOfLastItem, filteredLogs.length)} of{' '}
+            {filteredLogs.length} entries
           </span>
-          <div className="flex gap-2">
-            <button onClick={() => setCurrentPage(prev => Math.max(prev - 1, 1))} disabled={currentPage === 1} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">Prev</button>
-            <div className="flex items-center px-4 text-sm font-black text-white">{currentPage} / {totalPages}</div>
-            <button onClick={() => setCurrentPage(prev => Math.min(prev + 1, totalPages))} disabled={currentPage === totalPages} className="px-3 py-1.5 bg-[#0b0c10] border border-gray-800 text-sm font-bold rounded-lg text-gray-400 hover:text-white disabled:opacity-40 transition-all">Next</button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
+              disabled={currentPage === 1}
+              className="px-3.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs font-bold rounded-lg text-slate-300 hover:text-white disabled:opacity-35 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <ChevronLeftIcon className="w-3.5 h-3.5" />
+              Prev
+            </button>
+            <div className="px-3 text-xs font-bold text-slate-300 tabular-nums">
+              {currentPage} / {totalPages}
+            </div>
+            <button
+              type="button"
+              onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
+              disabled={currentPage === totalPages}
+              className="px-3.5 py-1.5 bg-white/[0.04] border border-white/[0.08] text-xs font-bold rounded-lg text-slate-300 hover:text-white disabled:opacity-35 inline-flex items-center gap-1 cursor-pointer"
+            >
+              Next
+              <ChevronRightIcon className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       )}
-    </>
+    </div>
   );
 }

@@ -1,16 +1,69 @@
-import { useState, useEffect } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useState, useEffect, useRef } from 'react';
+import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { jwtDecode } from 'jwt-decode';
 import { useTranslation } from 'react-i18next';
+import BrandLogo from '../components/BrandLogo';
+import {
+  SearchIcon,
+  CartIcon,
+  BagIcon,
+  ShieldCheckIcon,
+  LogOutIcon,
+  XIcon,
+} from '../components/Icons';
+
+function readCartCount() {
+  try {
+    const cart = JSON.parse(localStorage.getItem('cart')) || [];
+    return cart.reduce((acc, item) => acc + (item.cartQuantity || 0), 0);
+  } catch {
+    return 0;
+  }
+}
+
+function readAuthState() {
+  const token = localStorage.getItem('token');
+  const user = localStorage.getItem('username');
+  if (!token) return { username: null, role: null };
+  try {
+    const decoded = jwtDecode(token);
+    if (decoded.exp && decoded.exp * 1000 < Date.now()) {
+      localStorage.removeItem('token');
+      localStorage.removeItem('username');
+      return { username: null, role: null };
+    }
+    return {
+      role: decoded.role?.toLowerCase() || null,
+      username: user || 'Gamer',
+    };
+  } catch {
+    localStorage.removeItem('token');
+    localStorage.removeItem('username');
+    return { username: null, role: null };
+  }
+}
 
 export default function Navbar() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams] = useSearchParams();
-  const [cartCount, setCartCount] = useState(0);
-  const [username, setUsername] = useState(null);
-  const [role, setRole] = useState(null);
-  const [navSearch, setNavSearch] = useState(searchParams.get('search') || '');
+  const searchInputRef = useRef(null);
+
+  const [cartCount, setCartCount] = useState(readCartCount);
+  const [auth, setAuth] = useState(readAuthState);
+  const urlSearch = searchParams.get('search') || '';
+  const [navSearch, setNavSearch] = useState(urlSearch);
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+
+  if (urlSearch !== prevUrlSearch) {
+    setPrevUrlSearch(urlSearch);
+    setNavSearch(urlSearch);
+  }
+
+  const username = auth.username;
+  const role = auth.role;
 
   const { t, i18n } = useTranslation();
 
@@ -19,56 +72,36 @@ export default function Navbar() {
     localStorage.setItem('language', lng);
   };
 
-  const updateCartCount = () => {
-    try {
-      const cart = JSON.parse(localStorage.getItem('cart')) || [];
-      setCartCount(cart.reduce((acc, item) => acc + (item.cartQuantity || 0), 0));
-    } catch {
-      setCartCount(0);
-    }
-  };
-
   useEffect(() => {
-    setNavSearch(searchParams.get('search') || '');
-  }, [searchParams]);
+    const handleCartUpdated = () => setCartCount(readCartCount());
+    window.addEventListener('cartUpdated', handleCartUpdated);
 
-  useEffect(() => {
-    updateCartCount();
-    window.addEventListener('cartUpdated', updateCartCount);
-
-    const token = localStorage.getItem('token');
-    const user = localStorage.getItem('username');
-    if (token) {
-      try {
-        const decoded = jwtDecode(token);
-        if (decoded.exp && decoded.exp * 1000 < Date.now()) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('username');
-        } else {
-          setRole(decoded.role?.toLowerCase());
-          setUsername(user || 'Gamer');
-        }
-      } catch {
-        localStorage.removeItem('token');
-        localStorage.removeItem('username');
+    const onKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
       }
-    }
+    };
+    window.addEventListener('keydown', onKeyDown);
 
-    return () => window.removeEventListener('cartUpdated', updateCartCount);
+    return () => {
+      window.removeEventListener('cartUpdated', handleCartUpdated);
+      window.removeEventListener('keydown', onKeyDown);
+    };
   }, []);
 
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('username');
-    setUsername(null);
-    setRole(null);
-    toast.success('ออกจากระบบเรียบร้อยแล้ว');
+    setAuth({ username: null, role: null });
+    toast.success(t('toast_logged_out'));
     navigate('/');
   };
 
   const handleNavSearch = (e) => {
     e.preventDefault();
     const q = navSearch.trim();
+    setMobileSearchOpen(false);
     if (q) {
       navigate(`/products?search=${encodeURIComponent(q)}`);
     } else {
@@ -76,96 +109,214 @@ export default function Navbar() {
     }
   };
 
-  return (
-    <header className="bg-[#12141c]/95 backdrop-blur-md border-b border-gray-800 sticky top-0 z-50">
-      <div className="max-w-[1400px] mx-auto px-6 py-4 flex items-center justify-between gap-6">
-        {/* Logo */}
-        <div 
-          onClick={() => navigate('/products')}
-          className="text-2xl font-black tracking-tighter text-white flex-shrink-0 cursor-pointer select-none"
-        >
-          DGKeys<span className="text-rose-600">.</span>
-        </div>
+  const isCartPage = location.pathname === '/cart';
+  const isOrdersPage = location.pathname === '/my-orders';
 
-        {/* Search Bar */}
-        <form onSubmit={handleNavSearch} className="flex-1 max-w-xl relative hidden md:block">
-          <input 
-            type="text" 
-            value={navSearch}
-            onChange={(e) => setNavSearch(e.target.value)}
-            placeholder={t('search_placeholder')} 
-            className="w-full bg-[#0b0c10] border border-gray-700 focus:border-rose-500 text-white placeholder-gray-500 rounded-full py-2.5 pl-11 pr-4 text-sm font-medium focus:outline-none transition-colors"
-          />
-          <button type="submit" className="text-gray-500 hover:text-white absolute left-4 top-1/2 -translate-y-1/2">
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path></svg>
-          </button>
+  return (
+    <header className="sticky top-0 z-50 bg-[#090b12]/80 backdrop-blur-xl border-b border-white/[0.06]">
+      {/* Top hairline glow */}
+      <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-rose-500/40 to-transparent" />
+
+      <div className="max-w-[1400px] mx-auto px-4 sm:px-6 h-[72px] flex items-center justify-between gap-4">
+        {/* Logo */}
+        <BrandLogo onClick={() => navigate('/products')} size="md" />
+
+        {/* Desktop Command Search Bar */}
+        <form onSubmit={handleNavSearch} className="flex-1 max-w-lg relative hidden md:block">
+          <div className="relative group">
+            <button
+              type="submit"
+              aria-label="Search"
+              className="text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 cursor-pointer"
+            >
+              <SearchIcon className="w-4 h-4" />
+            </button>
+            <input
+              ref={searchInputRef}
+              type="text"
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder={t('search_placeholder')}
+              className="w-full bg-white/[0.04] hover:bg-white/[0.06] focus:bg-[#0d1019] border border-white/[0.08] focus:border-rose-500/60 focus:ring-4 focus:ring-rose-500/10 text-white placeholder-slate-500 rounded-xl py-2.5 pl-10 pr-16 text-sm font-medium focus:outline-none transition-all"
+            />
+            {navSearch ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setNavSearch('');
+                  if (location.pathname === '/products' && searchParams.get('search')) {
+                    navigate('/products');
+                  }
+                }}
+                className="absolute right-3 top-1/2 -translate-y-1/2 w-5 h-5 rounded-md bg-white/[0.07] hover:bg-white/[0.15] text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+                aria-label="Clear search"
+              >
+                <XIcon className="w-3 h-3" />
+              </button>
+            ) : (
+              <kbd className="hidden lg:inline-flex items-center gap-0.5 absolute right-3 top-1/2 -translate-y-1/2 px-1.5 py-0.5 text-[10px] font-mono font-bold text-slate-500 bg-white/[0.04] border border-white/[0.08] rounded-md pointer-events-none">
+                ⌘K
+              </kbd>
+            )}
+          </div>
         </form>
 
-        {/* Right Actions */}
-        <div className="flex items-center gap-6">
-          <div className="hidden sm:flex items-center gap-3 text-xs font-black text-gray-500 bg-[#0b0c10] px-3 py-1.5 rounded-full border border-gray-800">
-            <button 
+        {/* Right Controls */}
+        <div className="flex items-center gap-2 sm:gap-3">
+          {/* Mobile Search Toggle */}
+          <button
+            type="button"
+            onClick={() => setMobileSearchOpen((prev) => !prev)}
+            className="md:hidden w-9 h-9 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07] text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            aria-label="Toggle search"
+          >
+            {mobileSearchOpen ? <XIcon className="w-4 h-4" /> : <SearchIcon className="w-4 h-4" />}
+          </button>
+
+          {/* Language Switcher Pill */}
+          <div className="hidden sm:flex items-center p-0.5 rounded-xl bg-white/[0.04] border border-white/[0.07] text-[11px] font-bold">
+            <button
               type="button"
               onClick={() => changeLanguage('en')}
-              className={`cursor-pointer hover:text-white transition-colors ${i18n.language === 'en' ? 'text-rose-500' : ''}`}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                i18n.language === 'en'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
-              ENG
+              EN
             </button>
-            <span className="text-gray-700">|</span>
-            <button 
+            <button
               type="button"
               onClick={() => changeLanguage('th')}
-              className={`cursor-pointer hover:text-white transition-colors ${i18n.language === 'th' ? 'text-rose-500' : ''}`}
+              className={`px-2.5 py-1 rounded-lg transition-all cursor-pointer ${
+                i18n.language === 'th'
+                  ? 'bg-rose-600 text-white shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
             >
               TH
             </button>
           </div>
-          <div className="flex items-center gap-4 border-l border-gray-800 pl-6">
-            {username && (
-              <div className="text-sm font-bold text-white hidden sm:flex items-center gap-2">
-                <div className="w-8 h-8 rounded-full bg-gradient-to-br from-rose-500 to-rose-700 flex items-center justify-center text-xs font-black shadow-md">
+
+          <div className="hidden sm:block h-6 w-px bg-white/[0.08] mx-0.5" />
+
+          {/* Cart Button */}
+          <button
+            type="button"
+            onClick={() => navigate('/cart')}
+            className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+              isCartPage
+                ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07] text-slate-300 hover:text-white'
+            }`}
+            title={t('my_cart')}
+          >
+            <CartIcon className="w-5 h-5" />
+            {cartCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 bg-gradient-to-r from-rose-500 to-pink-600 text-white text-[10px] font-extrabold tabular-nums min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full shadow-[0_0_12px_rgba(244,63,94,0.65)] ring-2 ring-[#090b12]">
+                {cartCount}
+              </span>
+            )}
+          </button>
+
+          {/* My Orders Button */}
+          {username && (
+            <button
+              type="button"
+              onClick={() => navigate('/my-orders')}
+              className={`h-10 px-3 rounded-xl border flex items-center gap-2 transition-all cursor-pointer text-xs font-bold ${
+                isOrdersPage
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                  : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07] text-slate-300 hover:text-white'
+              }`}
+              title={t('my_orders')}
+            >
+              <BagIcon className="w-4.5 h-4.5" />
+              <span className="hidden xl:inline">{t('my_orders')}</span>
+            </button>
+          )}
+
+          {/* Admin Portal Pill */}
+          {(role === 'admin' || role === 'superadmin') && (
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="h-10 px-3 rounded-xl text-xs font-bold text-rose-300 hover:text-white bg-rose-500/10 hover:bg-rose-600 border border-rose-500/30 hover:border-rose-500 transition-all inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <ShieldCheckIcon className="w-4 h-4" />
+              <span className="hidden sm:inline">Admin</span>
+            </button>
+          )}
+
+          {/* User Profile & Auth CTA */}
+          {username ? (
+            <div className="flex items-center gap-2 pl-1">
+              <div className="hidden lg:flex items-center gap-2.5 bg-white/[0.03] border border-white/[0.07] rounded-xl pl-1.5 pr-3 py-1">
+                <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-rose-500 to-violet-600 flex items-center justify-center text-xs font-extrabold text-white shadow-inner">
                   {username.charAt(0).toUpperCase()}
                 </div>
-                <span className="max-w-[120px] truncate">{username}</span>
-              </div>
-            )}
-
-            <button onClick={() => navigate('/cart')} className="relative text-gray-400 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-gray-800/60" title={t('my_cart')}>
-              <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"></path></svg>
-              {cartCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 bg-rose-600 text-white text-[10px] font-black min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full border border-[#12141c]">
-                  {cartCount}
+                <span className="text-xs font-bold text-slate-200 max-w-[100px] truncate">
+                  {username}
                 </span>
-              )}
-            </button>
-
-            {username && (
-              <button onClick={() => navigate('/my-orders')} className="text-gray-400 hover:text-white transition-colors p-1.5 rounded-lg hover:bg-gray-800/60" title={t('my_orders')}>
-                <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" strokeWidth={2.2} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5V6a3.75 3.75 0 10-7.5 0v4.5m11.356-1.993l1.263 12c.07.665-.45 1.243-1.119 1.243H4.25a1.125 1.125 0 01-1.12-1.243l1.264-12A1.125 1.125 0 015.513 7.5h12.974c.576 0 1.059.435 1.119 1.007zM8.625 10.5a.375.375 0 11-.75 0 .375.375 0 01.75 0zm7.5 0a.375.375 0 11-.75 0 .375.375 0 01.75 0z" /></svg>
-              </button>
-            )}
-
-            {(role === 'admin' || role === 'superadmin') && (
-              <button 
-                onClick={() => navigate('/admin')}
-                className="text-xs font-black text-rose-400 hover:text-white hover:bg-rose-600 transition-colors border border-rose-500/40 px-3 py-1.5 rounded-full uppercase tracking-wider"
+              </div>
+              <button
+                type="button"
+                onClick={handleLogout}
+                title={t('logout')}
+                className="h-10 px-3 rounded-xl bg-white/[0.03] hover:bg-rose-500/15 border border-white/[0.07] hover:border-rose-500/30 text-slate-400 hover:text-rose-400 flex items-center gap-1.5 text-xs font-bold transition-all cursor-pointer"
               >
-                Admin
+                <LogOutIcon className="w-4 h-4" />
+                <span className="hidden md:inline">{t('logout')}</span>
               </button>
-            )}  
-            
-            {username ? (
-              <button onClick={handleLogout} className="text-sm font-bold text-gray-400 hover:text-rose-500 transition-colors">
-                {t('logout')}
-              </button>
-            ) : (
-              <button onClick={() => navigate('/')} className="text-sm font-bold bg-rose-600 hover:bg-rose-500 text-white px-4 py-1.5 rounded-full transition-colors">
-                {t('login')}
-              </button>
-            )}
-          </div>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="h-10 px-4 sm:px-5 rounded-xl text-xs sm:text-sm font-bold bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white shadow-[0_8px_20px_-6px_rgba(244,63,94,0.6)] transition-all active:scale-[0.98] cursor-pointer"
+            >
+              {t('login')}
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Collapsible Mobile Search + Language Drawer */}
+      {mobileSearchOpen && (
+        <div className="md:hidden border-t border-white/[0.06] bg-[#0b0e17] px-4 py-3 space-y-3 animate-fadeIn">
+          <form onSubmit={handleNavSearch} className="relative">
+            <SearchIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              autoFocus
+              value={navSearch}
+              onChange={(e) => setNavSearch(e.target.value)}
+              placeholder={t('search_placeholder')}
+              className="w-full bg-white/[0.05] border border-white/[0.1] focus:border-rose-500 text-white placeholder-slate-500 rounded-xl py-2.5 pl-10 pr-4 text-sm focus:outline-none"
+            />
+          </form>
+          <div className="flex items-center justify-between text-xs text-slate-400">
+            <span className="font-semibold">Language</span>
+            <div className="flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08] font-bold">
+              <button
+                type="button"
+                onClick={() => changeLanguage('en')}
+                className={`px-3 py-1 rounded-md ${i18n.language === 'en' ? 'bg-rose-600 text-white' : 'text-slate-400'}`}
+              >
+                EN
+              </button>
+              <button
+                type="button"
+                onClick={() => changeLanguage('th')}
+                className={`px-3 py-1 rounded-md ${i18n.language === 'th' ? 'bg-rose-600 text-white' : 'text-slate-400'}`}
+              >
+                TH
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 }

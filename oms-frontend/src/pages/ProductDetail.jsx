@@ -2,168 +2,391 @@ import { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
-import Navbar from './Navbar';
 import { useTranslation } from 'react-i18next';
+import Navbar from './Navbar';
+import PlatformBadge from '../components/PlatformBadge';
+import {
+  CartIcon,
+  ZapIcon,
+  ShieldCheckIcon,
+  GlobeIcon,
+  LockIcon,
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  PlusIcon,
+  MinusIcon,
+  CheckIcon,
+  KeyIcon,
+  TagIcon,
+} from '../components/Icons';
+import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [game, setGame] = useState(null);
+  const [quantity, setQuantity] = useState(1);
   const { t } = useTranslation();
 
   useEffect(() => {
     const fetchGame = async () => {
       try {
-        const response = await axios.get(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/products/${id}`);
+        const response = await axios.get(`${API_URL}/products/${id}`);
         setGame(response.data);
       } catch {
-        toast.error('ไม่พบข้อมูลเกมนี้');
+        toast.error(t('err_game_not_found'));
         navigate('/products');
       }
     };
-    
-    fetchGame();
-  }, [id, navigate]);
 
-  const handleAddToCart = () => {
+    fetchGame();
+  }, [id, navigate, t]);
+
+  const addQuantityToCart = (qty, silent = false) => {
     let cart = JSON.parse(localStorage.getItem('cart')) || [];
-    const existingItemIndex = cart.findIndex(item => item.id === game.id);
-    
+    const existingItemIndex = cart.findIndex((item) => item.id === game.id);
+
     if (existingItemIndex !== -1) {
-      if (cart[existingItemIndex].cartQuantity >= game.stock_quantity) {
+      const nextQty = cart[existingItemIndex].cartQuantity + qty;
+      if (nextQty > game.stock_quantity) {
+        toast.error(`เกม ${game.name} เหลือสต็อกทั้งหมด ${game.stock_quantity} คีย์ (ในตะกร้ามีอยู่แล้ว ${cart[existingItemIndex].cartQuantity} คีย์)`);
+        return false;
+      }
+      cart[existingItemIndex].cartQuantity = nextQty;
+    } else {
+      if (qty > game.stock_quantity) {
         toast.error(`เกม ${game.name} มีสต็อกไม่พอให้เพิ่มแล้ว!`);
         return false;
       }
-      cart[existingItemIndex].cartQuantity += 1;
-    } else {
-      cart.push({ ...game, cartQuantity: 1 });
+      cart.push({ ...game, cartQuantity: qty });
     }
-    
+
     localStorage.setItem('cart', JSON.stringify(cart));
     window.dispatchEvent(new Event('cartUpdated'));
-    toast.success('เพิ่มลงตะกร้าเรียบร้อยแล้ว!');
+    if (!silent) toast.success(t('toast_added_qty_detail', { name: game.name, count: qty }));
     return true;
   };
 
+  const handleAddToCart = () => {
+    addQuantityToCart(quantity, false);
+  };
+
   const handleBuyNow = () => {
-    handleAddToCart();
-    // 🔧 ต้องเซ็ต checkout_items ก่อนไปหน้า Checkout ไม่งั้นมันจะ redirect กลับมาหน้า Cart
+    if (game.stock_quantity <= 0) return;
+    const ok = addQuantityToCart(quantity, true);
+    if (!ok) return;
+
     const updatedCart = JSON.parse(localStorage.getItem('cart')) || [];
-    const thisItem = updatedCart.find(item => item.id === game.id);
+    const thisItem = updatedCart.find((item) => item.id === game.id);
     if (thisItem) {
-      localStorage.setItem('checkout_items', JSON.stringify([thisItem]));
+      localStorage.setItem('checkout_items', JSON.stringify([{ ...thisItem, cartQuantity: quantity }]));
     }
     navigate('/checkout');
   };
 
   if (!game) {
     return (
-      <div className="min-h-screen bg-[#0b0c10] flex items-center justify-center">
-         <p className="text-rose-500 font-bold text-xl animate-pulse">Loading...</p>
+      <div className="min-h-screen bg-[#07080d] text-slate-200">
+        <Navbar />
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-10">
+          <div className="h-5 w-48 rounded-lg skeleton-shimmer mb-8" />
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-10">
+            <div className="md:col-span-4 aspect-[3/4] rounded-3xl skeleton-shimmer" />
+            <div className="md:col-span-8 space-y-5">
+              <div className="h-10 w-2/3 rounded-xl skeleton-shimmer" />
+              <div className="h-14 w-1/3 rounded-xl skeleton-shimmer" />
+              <div className="h-32 w-full rounded-2xl skeleton-shimmer" />
+              <div className="h-14 w-full rounded-2xl skeleton-shimmer" />
+            </div>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // คำนวณราคาสุทธิ (ป้องกันกรณี discount_percent ไม่มีค่า)
   const discount = game.discount_percent || 0;
-  const currentPrice = game.price - (game.price * discount / 100);
+  const currentPrice = getNetPrice(game.price, discount);
+  const savings = (Number(game.price) || 0) - currentPrice;
+  const coverUrl = resolveImageUrl(game.image_url);
+  const outOfStock = game.stock_quantity <= 0;
 
   return (
-    <div className="min-h-screen bg-[#0b0c10] font-sans text-gray-200 pb-20">
-      
-      {/* 🟢 TOP NAVBAR */}
+    <div className="min-h-screen bg-[#07080d] text-slate-200 pb-20 relative overflow-x-clip">
       <Navbar />
 
-      <div className="max-w-[1200px] mx-auto px-6 py-8">
-        
-        {/* Breadcrumb */}
-        <div className="text-xs text-gray-500 mb-6 font-medium">
-          <span className="cursor-pointer hover:text-white" onClick={() => navigate('/products')}>Home</span> 
-          <span className="mx-2">/</span> PC <span className="mx-2">/</span> Games <span className="mx-2">/</span> <span className="text-gray-300">{game.name}</span>
+      {/* Atmospheric Blurred Cover Hero Backdrop */}
+      <main className="relative">
+        <div className="absolute inset-x-0 top-0 h-[440px] overflow-hidden pointer-events-none">
+          <img
+            src={coverUrl}
+            alt=""
+            onError={handleImageError}
+            className="w-full h-full object-cover blur-3xl opacity-22 scale-110"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#07080d]/50 via-[#07080d]/85 to-[#07080d]" />
         </div>
 
-        {/* 🟢 TOP SECTION: Cover & Buy Box */}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-10 mb-16">
-          
-          {/* ซ้าย: รูปปกเกม (แก้เป็น image_url) */}
-          <div className="md:col-span-4 lg:col-span-4">
-            <div className="w-full aspect-[3/4] bg-[#161821] rounded-xl overflow-hidden shadow-2xl border border-gray-800">
-              <img src={game.image_url ? (game.image_url.startsWith('/') ? `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}${game.image_url}` : game.image_url) : 'https://via.placeholder.com/400x600?text=No+Image'} alt={game.name} className="w-full h-full object-cover" />
-            </div>
+        <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-6 sm:pt-8 relative z-10 animate-fadeInUp">
+          {/* Breadcrumb & Back */}
+          <div className="flex flex-wrap items-center justify-between gap-3 mb-7">
+            <button
+              type="button"
+              onClick={() => navigate('/products')}
+              className="inline-flex items-center gap-2 text-xs font-bold text-slate-400 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] px-3.5 py-2 rounded-xl transition-all cursor-pointer"
+            >
+              <ArrowLeftIcon className="w-3.5 h-3.5" />
+              Back to Store
+            </button>
+
+            <nav className="text-xs text-slate-500 font-medium flex items-center gap-2 truncate">
+              <span
+                className="cursor-pointer hover:text-white transition-colors"
+                onClick={() => navigate('/products')}
+              >
+                Store
+              </span>
+              <span>/</span>
+              <span
+                className="cursor-pointer hover:text-white transition-colors"
+                onClick={() => navigate(`/products?platform=${encodeURIComponent(game.platform || 'Steam')}`)}
+              >
+                {game.platform || 'Steam'}
+              </span>
+              <span>/</span>
+              <span className="text-slate-300 font-semibold truncate max-w-[200px]">
+                {game.name}
+              </span>
+            </nav>
           </div>
 
-          {/* ขวา: ข้อมูลการซื้อ */}
-          <div className="md:col-span-8 lg:col-span-8 flex flex-col justify-center">
-            <div className="flex justify-between items-start gap-4 mb-6">
-              <h1 className="text-3xl md:text-4xl font-black text-white leading-tight">
-                {game.name}
-              </h1>
-            </div>
-
-            {/* ราคา */}
-            <div className="mb-6">
-              {discount > 0 && (
-                <span className="text-gray-500 line-through text-sm font-medium">
-                  ฿{Number(game.price).toLocaleString()}
-                </span>
-              )}
-              <div className="flex items-center gap-4 mt-1">
-                <span className="text-4xl font-black text-white">
-                  ฿{Number(currentPrice).toLocaleString()}
-                </span>
+          {/* TOP SECTION: Cover & Buy Box */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-8 lg:gap-10 mb-14 items-start">
+            {/* Left: Framed Portrait Cover */}
+            <div className="md:col-span-5 lg:col-span-4">
+              <div className="relative w-full aspect-[3/4] rounded-3xl overflow-hidden bg-[#101320] border border-white/[0.1] shadow-[0_30px_70px_-20px_rgba(0,0,0,0.85)]">
+                <img
+                  src={coverUrl}
+                  alt={game.name}
+                  onError={handleImageError}
+                  className="w-full h-full object-cover"
+                />
                 {discount > 0 && (
-                  <span className="bg-rose-600 text-white text-xs font-black px-3 py-1.5 rounded-md shadow-lg">
-                    {discount}% OFF
-                  </span>
+                  <div className="absolute top-4 left-4 bg-gradient-to-r from-rose-600 to-pink-600 text-white text-xs font-extrabold px-3 py-1.5 rounded-xl shadow-lg ring-1 ring-white/20 inline-flex items-center gap-1">
+                    <TagIcon className="w-3.5 h-3.5" />-{discount}% OFF
+                  </div>
                 )}
               </div>
             </div>
 
-            {/* สถานะสต็อก */}
-            <div className="mb-6">
-              <span className={`px-3 py-1.5 rounded-md text-sm font-bold ${game.stock_quantity > 0 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-rose-500/20 text-rose-400'}`}>
-                {game.stock_quantity > 0 ? `✔ ${t('in_stock', { count: game.stock_quantity })}` : `❌ ${t('out_of_stock')}`}
-              </span>
+            {/* Right: Glassmorphic Buy Box */}
+            <div className="md:col-span-7 lg:col-span-8">
+              <div className="glass-panel rounded-3xl p-6 sm:p-8 lg:p-9">
+                {/* Badges Row */}
+                <div className="flex flex-wrap items-center gap-2.5 mb-4">
+                  <PlatformBadge platform={game.platform || 'Steam'} />
+                  {game.category?.name && (
+                    <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-white/[0.05] text-slate-300 border border-white/[0.08]">
+                      {game.category.name}
+                    </span>
+                  )}
+                  <span
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                      !outOfStock
+                        ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                        : 'bg-rose-500/12 text-rose-400 border-rose-500/25'
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${
+                        !outOfStock ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                      }`}
+                    />
+                    {!outOfStock ? t('in_stock', { count: game.stock_quantity }) : t('out_of_stock')}
+                  </span>
+                </div>
+
+                {/* Title */}
+                <h1 className="text-3xl sm:text-4xl lg:text-5xl font-display font-bold text-white leading-[1.1] tracking-tight mb-6">
+                  {game.name}
+                </h1>
+
+                {/* Price Panel */}
+                <div className="bg-[#090b12]/80 border border-white/[0.07] rounded-2xl p-5 mb-6 flex flex-wrap items-end justify-between gap-4">
+                  <div>
+                    {discount > 0 && (
+                      <div className="flex items-center gap-2.5 mb-1.5">
+                        <span className="text-slate-500 line-through text-sm font-semibold tabular-nums">
+                          {formatCurrency(game.price)}
+                        </span>
+                        <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/15 border border-emerald-500/25 px-2 py-0.5 rounded-md tabular-nums">
+                          {t('you_save')} {formatCurrency(savings)}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex items-baseline gap-3">
+                      <span className="text-4xl sm:text-5xl font-display font-bold text-white tabular-nums leading-none">
+                        {formatCurrency(currentPrice)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Quantity Selector */}
+                  {!outOfStock && (
+                    <div className="flex flex-col items-end gap-1.5">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        Quantity
+                      </span>
+                      <div className="inline-flex items-center bg-[#121624] border border-white/[0.1] rounded-xl overflow-hidden h-10">
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => Math.max(1, q - 1))}
+                          className="w-10 h-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                          aria-label="Decrease quantity"
+                        >
+                          <MinusIcon className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-10 text-center text-sm font-bold text-white tabular-nums">
+                          {quantity}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setQuantity((q) => Math.min(game.stock_quantity, q + 1))}
+                          className="w-10 h-full flex items-center justify-center text-slate-400 hover:text-white hover:bg-white/[0.06] transition-colors cursor-pointer"
+                          aria-label="Increase quantity"
+                        >
+                          <PlusIcon className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Action CTAs */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 mb-7">
+                  <button
+                    type="button"
+                    onClick={handleBuyNow}
+                    disabled={outOfStock}
+                    className="py-4 px-6 bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 rounded-xl font-extrabold text-sm sm:text-base transition-all shadow-[0_14px_30px_-10px_rgba(16,185,129,0.55)] active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <ZapIcon className="w-4 h-4" />
+                    {t('buy_now')}
+                    <ArrowRightIcon className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleAddToCart}
+                    disabled={outOfStock}
+                    className="py-4 px-6 bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.12] hover:border-white/[0.22] text-white rounded-xl font-bold text-sm sm:text-base transition-all active:scale-[0.98] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <CartIcon className="w-4.5 h-4.5" />
+                    {t('add_to_cart')}
+                  </button>
+                </div>
+
+                {/* 2x2 Key Specs Bento */}
+                <div className="grid grid-cols-2 gap-3 pt-6 border-t border-white/[0.07]">
+                  <div className="bg-white/[0.025] border border-white/[0.06] rounded-xl p-3.5 flex items-center gap-3">
+                    <ShieldCheckIcon className="w-5 h-5 text-sky-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('platform')}</p>
+                      <p className="text-xs sm:text-sm font-bold text-white truncate">{game.platform || 'Steam'}</p>
+                    </div>
+                  </div>
+                  <div className="bg-white/[0.025] border border-white/[0.06] rounded-xl p-3.5 flex items-center gap-3">
+                    <ZapIcon className="w-5 h-5 text-emerald-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('delivery')}</p>
+                      <p className="text-xs sm:text-sm font-bold text-white truncate">{t('instant_delivery')}</p>
+                    </div>
+                  </div>
+                  <div className="bg-white/[0.025] border border-white/[0.06] rounded-xl p-3.5 flex items-center gap-3">
+                    <GlobeIcon className="w-5 h-5 text-violet-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('activation_region')}</p>
+                      <p className="text-xs sm:text-sm font-bold text-white truncate">{t('region_global')}</p>
+                    </div>
+                  </div>
+                  <div className="bg-white/[0.025] border border-white/[0.06] rounded-xl p-3.5 flex items-center gap-3">
+                    <LockIcon className="w-5 h-5 text-rose-400 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">{t('stock_protection')}</p>
+                      <p className="text-xs sm:text-sm font-bold text-white truncate">30-Min Safe Hold</p>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Tags if available */}
+                {game.tags && game.tags.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-5 pt-5 border-t border-white/[0.06]">
+                    {game.tags.map((tag) => (
+                      <span
+                        key={tag.id || tag.name}
+                        className="text-[11px] font-semibold text-slate-400 bg-white/[0.04] border border-white/[0.07] px-2.5 py-1 rounded-lg"
+                      >
+                        #{tag.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* ABOUT & HOW IT WORKS */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-8 glass-panel rounded-3xl p-6 sm:p-8">
+              <h2 className="text-xl sm:text-2xl font-display font-bold text-white tracking-tight mb-5 flex items-center gap-2.5">
+                <span className="w-1.5 h-6 rounded-full bg-rose-500" />
+                {t('about_game')}
+              </h2>
+              <div className="text-slate-300/90 text-sm sm:text-[15px] leading-relaxed whitespace-pre-line">
+                {game.description || 'ไม่มีคำอธิบายสำหรับเกมนี้'}
+              </div>
             </div>
 
-            {/* ปุ่มกด */}
-            <div className="flex gap-4 mb-8">
-              <button 
-                onClick={handleAddToCart} 
-                disabled={game.stock_quantity <= 0}
-                className="flex-1 py-3.5 bg-[#161821] border border-gray-700 hover:border-gray-500 hover:bg-gray-800 text-white rounded-lg font-bold flex items-center justify-center gap-2 transition-all disabled:opacity-50"
-              >
-                {t('add_to_cart')}
-              </button>
-              <button 
-                onClick={handleBuyNow} 
-                disabled={game.stock_quantity <= 0}
-                className="flex-1 py-3.5 bg-emerald-500 hover:bg-emerald-400 text-black rounded-lg font-black transition-all disabled:opacity-50 disabled:bg-gray-700"
-              >
-                {t('buy_now')} {'>'}
-              </button>
+            <div className="lg:col-span-4 glass-panel rounded-3xl p-6 sm:p-7 h-fit">
+              <h3 className="text-base font-display font-bold text-white mb-5 flex items-center gap-2">
+                <KeyIcon className="w-4.5 h-4.5 text-emerald-400" />
+                {t('how_it_works')}
+              </h3>
+              <ol className="space-y-4">
+                {[
+                  {
+                    step: '01',
+                    title: 'Instant Checkout',
+                    desc: 'Pay immediately or reserve stock for 30 minutes.',
+                  },
+                  {
+                    step: '02',
+                    title: 'Key Generated',
+                    desc: 'Unique DGK activation key appears in My Orders & email.',
+                  },
+                  {
+                    step: '03',
+                    title: `Redeem on ${game.platform || 'Steam'}`,
+                    desc: 'Copy your key and activate directly in the game launcher.',
+                  },
+                ].map((s) => (
+                  <li key={s.step} className="flex gap-3.5 items-start">
+                    <span className="w-7 h-7 rounded-lg bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 font-mono text-xs font-bold flex items-center justify-center flex-shrink-0 mt-0.5">
+                      {s.step}
+                    </span>
+                    <div>
+                      <div className="text-sm font-bold text-white flex items-center gap-1.5">
+                        {s.title}
+                        <CheckIcon className="w-3.5 h-3.5 text-emerald-400" />
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5 leading-relaxed">{s.desc}</p>
+                    </div>
+                  </li>
+                ))}
+              </ol>
             </div>
-
-            {/* Meta Grid (ใส่ค่า Hardcode ไปก่อนเพราะ DB ยังไม่มี) */}
-            <div className="grid grid-cols-2 gap-x-8 gap-y-4 text-xs border-t border-gray-800 pt-6">
-              <div className="flex justify-between"><span className="text-gray-500">{t('platform')}</span> <span className="text-gray-300 font-bold">{game.platform || 'Steam'}</span></div>
-              <div className="flex justify-between"><span className="text-gray-500">{t('delivery')}</span> <span className="text-gray-300 font-bold">{t('instant_delivery')}</span></div>
-            </div>
-
           </div>
         </div>
-
-        {/* 🟢 DESCRIPTION */}
-        <div className="border-t border-gray-800 pt-12">
-          <div className="mb-12">
-            <h2 className="text-2xl font-black text-white mb-6 uppercase">{t('about_game')}</h2>
-            <div className="text-gray-400 space-y-6 text-sm leading-relaxed max-w-4xl whitespace-pre-line">
-              {game.description || 'ไม่มีคำอธิบายสำหรับเกมนี้'}
-            </div>
-          </div>
-        </div>
-
-      </div>
+      </main>
     </div>
   );
 }

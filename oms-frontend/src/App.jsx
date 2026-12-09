@@ -1,15 +1,15 @@
 import { BrowserRouter, Routes, Route } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import Login from './pages/Login';
-import Products from './pages/Products'; // นำเข้าหน้า Products.jsx
-import ProductDetail from "./pages/ProductDetail";
+import Products from './pages/Products';
+import ProductDetail from './pages/ProductDetail';
 import Cart from './pages/Cart';
 import Checkout from './pages/Checkout';
-import Register from "./pages/Register";
+import Register from './pages/Register';
 import MyOrders from './pages/MyOrders';
 
 import AdminLayout from './pages/AdminLayout';
-import AdminDashboard from './pages/AdminDashboard'; // หน้าสินค้า
+import AdminDashboard from './pages/AdminDashboard';
 import AdminOrders from './pages/AdminOrders';
 import AdminUsers from './pages/AdminUsers';
 import AdminLogs from './pages/AdminLogs';
@@ -21,21 +21,35 @@ function App() {
       <Toaster
         position="top-right"
         reverseOrder={false}
+        gutter={10}
+        containerStyle={{
+          top: 84,
+          right: 20,
+        }}
         toastOptions={{
+          duration: 3600,
           style: {
-            background: '#161821',
-            color: '#f3f4f6',
-            border: '1px solid #262936',
+            background: 'rgba(17, 21, 34, 0.94)',
+            backdropFilter: 'blur(16px)',
+            color: '#f1f5f9',
+            border: '1px solid rgba(255, 255, 255, 0.09)',
             borderRadius: '14px',
-            fontSize: '14px',
+            padding: '12px 16px',
+            fontSize: '13.5px',
             fontWeight: 600,
-            boxShadow: '0 10px 30px -5px rgba(0, 0, 0, 0.6)',
+            boxShadow: '0 18px 40px -12px rgba(0, 0, 0, 0.75)',
           },
           success: {
-            iconTheme: { primary: '#10b981', secondary: '#0b0c10' },
+            iconTheme: { primary: '#10b981', secondary: '#07080d' },
+            style: {
+              borderColor: 'rgba(16, 185, 129, 0.25)',
+            },
           },
           error: {
-            iconTheme: { primary: '#f43f5e', secondary: '#0b0c10' },
+            iconTheme: { primary: '#f43f5e', secondary: '#07080d' },
+            style: {
+              borderColor: 'rgba(244, 63, 94, 0.28)',
+            },
           },
         }}
       />
@@ -48,13 +62,12 @@ function App() {
         <Route path="/register" element={<Register />} />
         <Route path="/my-orders" element={<MyOrders />} />
         <Route path="/admin" element={<AdminLayout />}>
-          <Route path="" element={<AdminDashboard />} /> 
-          <Route path="orders" element={<AdminOrders />} /> 
+          <Route path="" element={<AdminDashboard />} />
+          <Route path="orders" element={<AdminOrders />} />
           <Route path="users" element={<AdminUsers />} />
           <Route path="logs" element={<AdminLogs />} />
           <Route path="coupons" element={<AdminCoupons />} />
-        </Route>  
-        
+        </Route>
       </Routes>
     </BrowserRouter>
   );

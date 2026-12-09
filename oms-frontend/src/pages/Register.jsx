@@ -2,146 +2,322 @@ import { useState } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { useTranslation } from 'react-i18next';
+import BrandLogo from '../components/BrandLogo';
+import {
+  UserIcon,
+  MailIcon,
+  LockIcon,
+  EyeIcon,
+  EyeOffIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  ShieldCheckIcon,
+  ZapIcon,
+  GamepadIcon,
+} from '../components/Icons';
+import { API_URL } from '../utils/media';
 
 export default function Register() {
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+
+  const changeLanguage = (lng) => {
+    i18n.changeLanguage(lng);
+    localStorage.setItem('language', lng);
+  };
+
+  const passwordStrength = (() => {
+    if (!password) return { score: 0, label: '', color: 'bg-slate-800' };
+    let score = 1;
+    if (password.length >= 8) score += 1;
+    if (/[A-Z]/.test(password) && /[0-9]/.test(password)) score += 1;
+    if (/[^A-Za-z0-9]/.test(password) && password.length >= 10) score += 1;
+    const map = {
+      1: { label: 'Weak', color: 'bg-rose-500' },
+      2: { label: 'Fair', color: 'bg-amber-500' },
+      3: { label: 'Strong', color: 'bg-emerald-500' },
+      4: { label: 'Very Strong', color: 'bg-cyan-400' },
+    };
+    return { score, ...map[score] };
+  })();
+
+  const passwordsMatch = confirmPassword.length > 0 && password === confirmPassword;
+  const passwordsMismatch = confirmPassword.length > 0 && password !== confirmPassword;
 
   const handleRegister = async (e) => {
     e.preventDefault();
-    
-    // 1. เช็คว่ารหัสผ่าน 2 ช่องตรงกันไหม
+    if (submitting) return;
+
     if (password !== confirmPassword) {
-      toast.error('รหัสผ่านไม่ตรงกัน กรุณาตรวจสอบอีกครั้ง');
+      toast.error(t('err_password_mismatch'));
       return;
     }
 
-    const loadingToast = toast.loading('กำลังสร้างบัญชี...'); 
+    setSubmitting(true);
+    const loadingToast = toast.loading(t('toast_registering'));
 
     try {
-      // 2. ยิง API ไปที่ระบบหลังบ้าน (แก้ URL ให้ตรงกับ Backend ของคุณ)
-      await axios.post(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/register`, {
+      await axios.post(`${API_URL}/register`, {
         name: username,
-        email: email,
-        password: password
+        email,
+        password,
       });
 
-      toast.success('สมัครสมาชิกสำเร็จ! กรุณาเข้าสู่ระบบ', { id: loadingToast }); 
-      
-      // 3. ส่งกลับไปหน้า Login เมื่อสมัครเสร็จ
-      navigate('/'); // หรือ navigate('/login') ขึ้นอยู่กับว่าหน้า Login ของคุณคือ URL ไหน
-      
+      toast.success(t('toast_registered'), { id: loadingToast });
+      navigate('/');
     } catch (error) {
-      toast.error('สมัครสมาชิกไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
+      toast.error(
+        t('err_register_failed', { msg: error.response?.data?.error || error.message }),
+        { id: loadingToast }
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0b0c10] font-sans text-gray-200 px-4 relative overflow-hidden py-10">
-      
-      {/* เอฟเฟกต์แสง Background (ให้สอดคล้องกับหน้า Login) */}
-      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-[800px] h-[500px] bg-emerald-600/10 blur-[120px] rounded-full pointer-events-none"></div>
+    <div className="min-h-screen bg-[#07080d] text-slate-200 relative overflow-hidden flex items-center justify-center p-4 sm:p-6">
+      {/* Ambient Background Layers */}
+      <div className="absolute inset-0 bg-grid-pattern opacity-60 pointer-events-none" />
+      <div className="absolute -top-40 -left-32 w-[620px] h-[620px] bg-emerald-500/12 blur-[140px] rounded-full pointer-events-none" />
+      <div className="absolute -bottom-40 -right-32 w-[580px] h-[580px] bg-rose-600/12 blur-[140px] rounded-full pointer-events-none" />
 
-      {/* การ์ดฟอร์ม Register */}
-      <div className="bg-[#161821] p-8 md:p-10 rounded-3xl shadow-2xl border border-gray-800 w-full max-w-md relative z-10">
-        
-        {/* Logo */}
-        <div className="text-center mb-8">
-          <h1 className="text-4xl font-black tracking-tighter text-white mb-1">
-            DGKeys<span className="text-rose-600">.</span>
-          </h1>
-          <p className="text-gray-500 text-sm font-bold tracking-widest uppercase">
-            Create Account
-          </p>
+      <div className="w-full max-w-[1080px] grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center relative z-10 animate-fadeInUp">
+        {/* Left Showcase */}
+        <div className="hidden lg:flex lg:col-span-6 flex-col pr-4 space-y-8">
+          <BrandLogo size="lg" badge="JOIN" onClick={() => navigate('/products')} />
+
+          <div className="space-y-3">
+            <h2 className="text-4xl xl:text-5xl font-display font-bold text-white leading-[1.12] tracking-tight">
+              Build your library with{' '}
+              <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-300 bg-clip-text text-transparent">
+                zero wait time.
+              </span>
+            </h2>
+            <p className="text-slate-400 text-base leading-relaxed max-w-md">
+              {t('register_subtitle')}. Track orders, apply promo coupons, and access your activation keys anytime.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {[
+              {
+                icon: <ZapIcon className="w-4 h-4 text-emerald-400" />,
+                title: t('trust_instant_title'),
+                desc: t('trust_instant_desc'),
+              },
+              {
+                icon: <ShieldCheckIcon className="w-4 h-4 text-sky-400" />,
+                title: t('trust_verified_title'),
+                desc: t('trust_verified_desc'),
+              },
+              {
+                icon: <GamepadIcon className="w-4 h-4 text-rose-400" />,
+                title: t('trust_stock_title'),
+                desc: t('trust_stock_desc'),
+              },
+            ].map((item, idx) => (
+              <div
+                key={idx}
+                className="glass-card rounded-2xl p-4 flex items-center gap-3.5"
+              >
+                <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center flex-shrink-0">
+                  {item.icon}
+                </div>
+                <div>
+                  <div className="text-sm font-bold text-white">{item.title}</div>
+                  <div className="text-xs text-slate-400 mt-0.5">{item.desc}</div>
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
-        <form onSubmit={handleRegister} className="space-y-5">
-          {/* ชื่อผู้ใช้ (Username) */}
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">
-              Username
-            </label>
-            <input 
-              type="text" 
-              value={username} 
-              onChange={(e) => setUsername(e.target.value)} 
-              required 
-              placeholder="e.g. ProGamer99"
-              className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-            />
+        {/* Right Register Card */}
+        <div className="lg:col-span-6 w-full max-w-md mx-auto">
+          <div className="glass-panel rounded-3xl p-7 sm:p-9 relative">
+            <div className="flex items-center justify-between mb-6">
+              <div className="lg:hidden">
+                <BrandLogo size="sm" onClick={() => navigate('/products')} />
+              </div>
+              <div className="hidden lg:block">
+                <span className="text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-400">
+                  New Member
+                </span>
+              </div>
+              <div className="flex items-center p-0.5 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[11px] font-bold">
+                <button
+                  type="button"
+                  onClick={() => changeLanguage('en')}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    i18n.language === 'en' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  EN
+                </button>
+                <button
+                  type="button"
+                  onClick={() => changeLanguage('th')}
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                    i18n.language === 'th' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  TH
+                </button>
+              </div>
+            </div>
+
+            <div className="mb-6">
+              <h1 className="text-2xl sm:text-3xl font-display font-bold text-white tracking-tight">
+                Create Account
+              </h1>
+              <p className="text-slate-400 text-sm mt-1">
+                {t('register_subtitle')}
+              </p>
+            </div>
+
+            <form onSubmit={handleRegister} className="space-y-4">
+              {/* Username */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">
+                  Username
+                </label>
+                <div className="relative group">
+                  <UserIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    required
+                    placeholder="e.g. ProGamer99"
+                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Email */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">
+                  Email
+                </label>
+                <div className="relative group">
+                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    required
+                    placeholder="gamer@example.com"
+                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                  />
+                </div>
+              </div>
+
+              {/* Password */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">
+                  Password
+                </label>
+                <div className="relative group">
+                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    required
+                    placeholder="••••••••"
+                    className="w-full pl-10 pr-11 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white transition-colors cursor-pointer"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
+                  </button>
+                </div>
+                {password && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <div className="flex-1 grid grid-cols-4 gap-1">
+                      {[1, 2, 3, 4].map((lvl) => (
+                        <div
+                          key={lvl}
+                          className={`h-1 rounded-full transition-all ${
+                            passwordStrength.score >= lvl ? passwordStrength.color : 'bg-white/[0.08]'
+                          }`}
+                        />
+                      ))}
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-400">
+                      {passwordStrength.label}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Confirm Password */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-1.5 uppercase tracking-wider">
+                  Confirm Password
+                </label>
+                <div className="relative group">
+                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                    placeholder="••••••••"
+                    className={`w-full pl-10 pr-10 py-3 bg-[#090b12] border rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-4 transition-all ${
+                      passwordsMismatch
+                        ? 'border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/10'
+                        : passwordsMatch
+                        ? 'border-emerald-500/60 focus:border-emerald-500 focus:ring-emerald-500/10'
+                        : 'border-white/[0.09] hover:border-white/[0.16] focus:border-emerald-500/70 focus:ring-emerald-500/10'
+                    }`}
+                  />
+                  {passwordsMatch && (
+                    <CheckIcon className="w-4 h-4 text-emerald-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+                  )}
+                </div>
+                {passwordsMismatch && (
+                  <p className="text-xs text-rose-400 font-medium mt-1.5">
+                    Passwords do not match
+                  </p>
+                )}
+              </div>
+
+              {/* Submit */}
+              <button
+                type="submit"
+                disabled={submitting}
+                className="w-full mt-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 py-3.5 px-4 rounded-xl font-extrabold text-sm tracking-wide transition-all shadow-[0_12px_30px_-8px_rgba(16,185,129,0.5)] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {submitting ? 'Creating Account...' : 'Create Account'}
+                <ArrowRightIcon className="w-4 h-4" />
+              </button>
+            </form>
+
+            <p className="mt-6 text-center text-sm text-slate-400">
+              Already have an account?{' '}
+              <button
+                type="button"
+                onClick={() => navigate('/')}
+                className="text-white font-bold hover:text-emerald-400 transition-colors cursor-pointer"
+              >
+                Sign in
+              </button>
+            </p>
           </div>
-
-          {/* ช่องกรอกอีเมล */}
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">
-              Email
-            </label>
-            <input 
-              type="email" 
-              value={email} 
-              onChange={(e) => setEmail(e.target.value)} 
-              required 
-              placeholder="gamer@example.com"
-              className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-            />
-          </div>
-
-          {/* ช่องกรอกรหัสผ่าน */}
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">
-              Password
-            </label>
-            <input 
-              type="password" 
-              value={password} 
-              onChange={(e) => setPassword(e.target.value)} 
-              required 
-              placeholder="••••••••"
-              className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-            />
-          </div>
-
-          {/* ยืนยันรหัสผ่าน */}
-          <div>
-            <label className="block text-xs font-bold text-gray-400 mb-2 uppercase tracking-wide">
-              Confirm Password
-            </label>
-            <input 
-              type="password" 
-              value={confirmPassword} 
-              onChange={(e) => setConfirmPassword(e.target.value)} 
-              required 
-              placeholder="••••••••"
-              className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white placeholder-gray-600 focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-            />
-          </div>
-
-          {/* ปุ่ม Register */}
-          <button 
-            type="submit" 
-            className="w-full mt-6 bg-emerald-600 hover:bg-emerald-500 text-white py-4 px-4 rounded-xl font-black text-lg transition-transform shadow-[0_0_20px_rgba(5,150,105,0.2)] hover:shadow-[0_0_25px_rgba(5,150,105,0.4)] active:scale-95 flex items-center justify-center gap-2"
-          >
-            SIGN UP
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="w-5 h-5">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13.5 4.5L21 12m0 0l-7.5 7.5M21 12H3" />
-            </svg>
-          </button>
-        </form>
-
-        {/* ลิงก์กลับไปหน้า Login */}
-        <div className="mt-8 text-center text-sm text-gray-500 font-medium">
-          Already have an account?{' '}
-          <span 
-            onClick={() => navigate('/')} // เปลี่ยนเส้นทางไปหน้า Login
-            className="text-white font-bold hover:text-emerald-400 transition-colors cursor-pointer"
-          >
-            Sign in
-          </span>
         </div>
-
       </div>
     </div>
   );

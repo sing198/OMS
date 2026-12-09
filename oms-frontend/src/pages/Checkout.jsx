@@ -2,8 +2,20 @@ import { useState, useEffect } from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import Navbar from './Navbar'; // 👉 อย่าลืม Import Navbar
 import { useTranslation } from 'react-i18next';
+import Navbar from './Navbar';
+import {
+  ArrowLeftIcon,
+  MailIcon,
+  TicketIcon,
+  ZapIcon,
+  ClockIcon,
+  CheckIcon,
+  LockIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from '../components/Icons';
+import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
 
 export default function Checkout() {
   const [cartItems] = useState(() => {
@@ -17,46 +29,57 @@ export default function Checkout() {
   const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [paymentMode, setPaymentMode] = useState('instant'); // 'instant' | 'later'
+  const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
-  const navigate = useNavigate();
+  const [discountPercent, setDiscountPercent] = useState(0);
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
 
+  const navigate = useNavigate();
   const { t } = useTranslation();
 
   useEffect(() => {
     if (cartItems.length === 0) {
       toast.error('ไม่มีสินค้าที่เลือกชำระเงิน');
       navigate('/cart');
-      return;
     }
   }, [navigate, cartItems]);
 
   const totalPrice = cartItems.reduce((sum, item) => {
-    const priceAfterProductDiscount = item.price - (item.price * (item.discount_percent || 0) / 100);
-    return sum + (priceAfterProductDiscount * item.cartQuantity);
+    const net = getNetPrice(item.price, item.discount_percent);
+    return sum + net * item.cartQuantity;
   }, 0);
 
-  const [couponCode, setCouponCode] = useState('');
-  const [discountPercent, setDiscountPercent] = useState(0);
-
   const applyCoupon = async () => {
+    if (!couponCode.trim() || applyingCoupon) return;
+    setApplyingCoupon(true);
     try {
-      const res = await axios.post(`${import.meta.env.VITE_API_URL || 'http://localhost:8080'}/validate-coupon`, { code: couponCode });
+      const res = await axios.post(`${API_URL}/validate-coupon`, {
+        code: couponCode.trim(),
+      });
       setDiscountPercent(res.data.discount);
-      setAppliedCoupon(couponCode);
-      toast.success(`ใช้โค้ดลดราคา ${res.data.discount}% สำเร็จ!`);
+      setAppliedCoupon(couponCode.trim());
+      toast.success(t('toast_coupon_applied', { discount: res.data.discount }));
     } catch {
       setDiscountPercent(0);
       setAppliedCoupon('');
-      toast.error('โค้ดไม่ถูกต้อง');
+      toast.error(t('err_coupon_invalid'));
+    } finally {
+      setApplyingCoupon(false);
     }
   };
 
-  const finalTotal = totalPrice - (totalPrice * (discountPercent / 100));
+  const removeCoupon = () => {
+    setCouponCode('');
+    setAppliedCoupon('');
+    setDiscountPercent(0);
+  };
+
+  const finalTotal = totalPrice - totalPrice * (discountPercent / 100);
 
   const confirmPayment = async (e) => {
     e.preventDefault();
     if (submitting) return;
-    
+
     if (!email) {
       toast.error('กรุณาระบุอีเมลเพื่อรับคีย์เกม');
       return;
@@ -64,251 +87,389 @@ export default function Checkout() {
 
     const token = localStorage.getItem('token');
     if (!token) {
-      toast.error('กรุณาเข้าสู่ระบบก่อนชำระเงิน');
+      toast.error(t('err_login_required'));
       navigate('/');
       return;
     }
 
     setSubmitting(true);
-    const loadingToast = toast.loading(t('creating_order')); 
-    const baseUrl = import.meta.env.VITE_API_URL || 'http://localhost:8080';
+    const loadingToast = toast.loading(t('creating_order'));
 
     try {
-      const orderItems = cartItems.map(item => ({
+      const orderItems = cartItems.map((item) => ({
         product_id: item.id,
-        quantity: item.cartQuantity 
+        quantity: item.cartQuantity,
       }));
 
       const payload = {
         items: orderItems,
         coupon_code: appliedCoupon,
-        delivery_email: email
+        delivery_email: email,
       };
 
-      const orderRes = await axios.post(
-        `${baseUrl}/orders`, 
-        payload, 
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      const orderRes = await axios.post(`${API_URL}/orders`, payload, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
 
       const createdOrderId = orderRes.data.order_id;
 
       if (paymentMode === 'instant' && createdOrderId) {
         await axios.post(
-          `${baseUrl}/orders/${createdOrderId}/pay`,
+          `${API_URL}/orders/${createdOrderId}/pay`,
           {},
           { headers: { Authorization: `Bearer ${token}` } }
         );
       }
 
       const currentCart = JSON.parse(localStorage.getItem('cart')) || [];
-      const updatedCart = currentCart.filter(cartItem => 
-        !cartItems.some(checkoutItem => checkoutItem.id === cartItem.id)
+      const updatedCart = currentCart.filter(
+        (cartItem) => !cartItems.some((checkoutItem) => checkoutItem.id === cartItem.id)
       );
-      
-      localStorage.setItem('cart', JSON.stringify(updatedCart)); 
-      localStorage.removeItem('checkout_items'); 
+
+      localStorage.setItem('cart', JSON.stringify(updatedCart));
+      localStorage.removeItem('checkout_items');
       window.dispatchEvent(new Event('cartUpdated'));
 
       if (paymentMode === 'instant') {
-        toast.success('ชำระเงินสำเร็จ! จัดส่งคีย์เกมดิจิทัลเรียบร้อยแล้ว 🔑', { id: loadingToast, duration: 5000 });
+        toast.success(t('toast_order_paid_keys'), {
+          id: loadingToast,
+          duration: 5000,
+        });
       } else {
         toast.success(t('order_pending_confirmation'), { id: loadingToast, duration: 5000 });
       }
-      navigate('/my-orders'); 
-
+      navigate('/my-orders');
     } catch (error) {
-      toast.error('สร้างคำสั่งซื้อไม่สำเร็จ: ' + (error.response?.data?.error || error.message), { id: loadingToast });
+      toast.error(
+        'สร้างคำสั่งซื้อไม่สำเร็จ: ' + (error.response?.data?.error || error.message),
+        { id: loadingToast }
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#0b0c10] font-sans text-gray-200 flex flex-col">
-      
-      {/* 🟢 เรียกใช้ Navbar ให้เหมือนทุกหน้า */}
+    <div className="min-h-screen bg-[#07080d] text-slate-200 flex flex-col">
       <Navbar />
 
-      <div className="w-full max-w-5xl mx-auto px-6 py-10 flex-1">
-        
-        {/* Header */}
-        <div className="flex justify-between items-end mb-8 border-b border-gray-800 pb-4">
-          <h2 className="text-3xl font-black text-white uppercase tracking-tight">
-            {t('secure_checkout')}
-          </h2>
-          <button 
-            onClick={() => navigate('/cart')} 
-            className="text-sm font-bold text-gray-500 hover:text-white transition-colors flex items-center gap-2"
-          >
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor" className="w-4 h-4">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 19.5L8.25 12l7.5-7.5" />
-            </svg>
-            {t('back_to_cart')}
-          </button>
+      <main className="w-full max-w-[1160px] mx-auto px-4 sm:px-6 py-8 sm:py-10 flex-1 animate-fadeInUp">
+        {/* Top Row: Title + Progress Stepper */}
+        <div className="flex flex-col md:flex-row justify-between md:items-center gap-5 mb-8 pb-6 border-b border-white/[0.07]">
+          <div>
+            <button
+              type="button"
+              onClick={() => navigate('/cart')}
+              className="text-xs font-bold text-slate-400 hover:text-white transition-colors inline-flex items-center gap-1.5 mb-3 cursor-pointer"
+            >
+              <ArrowLeftIcon className="w-3.5 h-3.5" />
+              {t('back_to_cart')}
+            </button>
+            <h1 className="text-3xl font-display font-bold text-white tracking-tight flex items-center gap-2.5">
+              <LockIcon className="w-6 h-6 text-emerald-400" />
+              {t('secure_checkout')}
+            </h1>
+          </div>
+
+          {/* 3-Step Visual Progress */}
+          <div className="flex items-center gap-2 sm:gap-3 text-xs font-bold">
+            <div className="flex items-center gap-2 text-emerald-400">
+              <span className="w-6 h-6 rounded-full bg-emerald-500/20 border border-emerald-500/40 flex items-center justify-center">
+                <CheckIcon className="w-3.5 h-3.5" />
+              </span>
+              <span className="hidden sm:inline">{t('step_cart')}</span>
+            </div>
+            <div className="w-6 sm:w-10 h-px bg-emerald-500/40" />
+            <div className="flex items-center gap-2 text-white">
+              <span className="w-6 h-6 rounded-full bg-rose-600 text-white flex items-center justify-center shadow-[0_0_12px_rgba(244,63,94,0.6)]">
+                2
+              </span>
+              <span>{t('step_checkout')}</span>
+            </div>
+            <div className="w-6 sm:w-10 h-px bg-white/[0.1]" />
+            <div className="flex items-center gap-2 text-slate-500">
+              <span className="w-6 h-6 rounded-full bg-white/[0.05] border border-white/[0.1] flex items-center justify-center">
+                3
+              </span>
+              <span className="hidden sm:inline">{t('step_keys')}</span>
+            </div>
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          
-          {/* 🟢 คอลัมน์ซ้าย: ฟอร์มกรอกข้อมูลและ QR Code (พื้นที่ 7 ส่วน) */}
-          <div className="lg:col-span-7 space-y-6">
-            <form onSubmit={confirmPayment} className="bg-[#161821] rounded-2xl border border-gray-800 p-6 md:p-8">
-              
-              <h3 className="text-xl font-bold text-white mb-6">{t('payment_details')}</h3>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          {/* Left Column: Checkout Form */}
+          <div className="lg:col-span-7">
+            <form onSubmit={confirmPayment} className="glass-panel rounded-3xl p-6 sm:p-8 space-y-7">
+              <div>
+                <h2 className="text-lg font-display font-bold text-white mb-1">
+                  {t('payment_details')}
+                </h2>
+                <p className="text-xs text-slate-400">
+                  Enter your delivery email and select how you would like to complete payment.
+                </p>
+              </div>
 
-              {/* Email Input */}
-              <div className="mb-6">
-                <label className="block text-sm font-bold text-gray-400 mb-2">
+              {/* Delivery Email */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
                   {t('delivery_email')} <span className="text-rose-500">*</span>
                 </label>
-                <input 
-                  type="email" 
-                  required
-                  placeholder="yourmail@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition-colors"
-                />
-                <p className="text-xs text-gray-500 mt-2">{t('delivery_email_notice')}</p>
+                <div className="relative group">
+                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="email"
+                    required
+                    placeholder="yourmail@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="w-full pl-10 pr-4 py-3.5 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                  />
+                </div>
+                <p className="text-xs text-slate-500 mt-2">{t('delivery_email_notice')}</p>
               </div>
 
               {/* Coupon Code */}
-              <div className="mb-8">
-                <label className="block text-sm font-bold text-gray-400 mb-2">{t('discount_code')}</label>
-                <div className="flex gap-2">
-                  <input 
-                    value={couponCode}
-                    onChange={(e) => { setCouponCode(e.target.value.toUpperCase()); setAppliedCoupon(''); setDiscountPercent(0); }}
-                    placeholder="e.g. GAME10"
-                    className="flex-1 px-4 py-3 bg-[#0b0c10] border border-gray-700 rounded-xl text-white focus:outline-none focus:border-emerald-500"
-                  />
-                  <button 
-                    type="button" 
-                    onClick={applyCoupon} 
-                    className="px-6 py-3 bg-gray-800 hover:bg-gray-700 text-white font-bold rounded-xl transition-colors border border-gray-700"
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
+                  {t('discount_code')}
+                </label>
+                <div className="flex gap-2.5">
+                  <div className="relative flex-1 group">
+                    <TicketIcon className="w-4 h-4 text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      value={couponCode}
+                      onChange={(e) => {
+                        setCouponCode(e.target.value.toUpperCase());
+                        if (appliedCoupon) {
+                          setAppliedCoupon('');
+                          setDiscountPercent(0);
+                        }
+                      }}
+                      placeholder="e.g. GAME10"
+                      className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm font-mono uppercase tracking-wider text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 transition-all"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={applyCoupon}
+                    disabled={!couponCode.trim() || applyingCoupon}
+                    className="px-5 py-3 bg-white/[0.07] hover:bg-white/[0.13] text-white font-bold text-xs uppercase tracking-wider rounded-xl transition-all border border-white/[0.1] disabled:opacity-40 cursor-pointer"
                   >
-                    {t('apply')}
+                    {applyingCoupon ? '...' : t('apply')}
                   </button>
                 </div>
+
                 {discountPercent > 0 && (
-                  <p className="text-emerald-400 text-xs mt-2 font-bold flex items-center gap-1">
-                    <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" strokeWidth={2.5} stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" /></svg>
-                    Code applied: {discountPercent}% off
-                  </p>
+                  <div className="mt-2.5 inline-flex items-center gap-2 bg-emerald-500/12 border border-emerald-500/25 text-emerald-300 text-xs font-bold px-3 py-1.5 rounded-lg">
+                    <CheckIcon className="w-3.5 h-3.5" />
+                    <span>
+                      Code <code className="font-mono">{appliedCoupon}</code> applied ({discountPercent}% off)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={removeCoupon}
+                      className="ml-1 text-emerald-400 hover:text-white cursor-pointer"
+                      aria-label="Remove coupon"
+                    >
+                      <XIcon className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 )}
               </div>
 
-              {/* Payment Method Selection */}
-              <div className="mb-8">
-                <label className="block text-sm font-bold text-gray-400 mb-3">{t('payment_method')}</label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Payment Method Cards */}
+              <div>
+                <label className="block text-xs font-bold text-slate-300 mb-3 uppercase tracking-wider">
+                  {t('payment_method')}
+                </label>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                   <button
                     type="button"
                     onClick={() => setPaymentMode('instant')}
-                    className={`p-4 rounded-xl border text-left transition-all ${
+                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer relative ${
                       paymentMode === 'instant'
-                        ? 'bg-emerald-500/10 border-emerald-500 text-white shadow-lg shadow-emerald-500/10'
-                        : 'bg-[#0b0c10] border-gray-800 text-gray-400 hover:border-gray-700'
+                        ? 'bg-emerald-500/[0.09] border-emerald-500/70 shadow-[0_0_30px_-10px_rgba(16,185,129,0.45)]'
+                        : 'bg-[#090b12] border-white/[0.08] hover:border-white/[0.18]'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-black text-sm flex items-center gap-2">
-                        ⚡ Instant Pay (PromptPay)
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400">
+                        <ZapIcon className="w-4.5 h-4.5" />
+                      </div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-emerald-500 text-slate-950">
+                        Instant Key
                       </span>
-                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500 text-black">Instant Key</span>
                     </div>
-                    <p className="text-xs text-gray-400">Receive digital activation keys immediately</p>
+                    <div className="font-bold text-sm text-white">Instant Pay (PromptPay)</div>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      Receive digital activation keys immediately upon confirmation
+                    </p>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => setPaymentMode('later')}
-                    className={`p-4 rounded-xl border text-left transition-all ${
+                    className={`p-4 rounded-2xl border text-left transition-all cursor-pointer relative ${
                       paymentMode === 'later'
-                        ? 'bg-amber-500/10 border-amber-500 text-white shadow-lg shadow-amber-500/10'
-                        : 'bg-[#0b0c10] border-gray-800 text-gray-400 hover:border-gray-700'
+                        ? 'bg-amber-500/[0.09] border-amber-500/70 shadow-[0_0_30px_-10px_rgba(245,158,11,0.4)]'
+                        : 'bg-[#090b12] border-white/[0.08] hover:border-white/[0.18]'
                     }`}
                   >
-                    <div className="flex items-center justify-between mb-1">
-                      <span className="font-black text-sm">🕒 Reserve & Pay Later</span>
-                      <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded bg-amber-500/20 text-amber-400">30m Hold</span>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/25 flex items-center justify-center text-amber-400">
+                        <ClockIcon className="w-4.5 h-4.5" />
+                      </div>
+                      <span className="text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                        30m Hold
+                      </span>
                     </div>
-                    <p className="text-xs text-gray-400">Reserve stock now and complete payment from My Orders</p>
+                    <div className="font-bold text-sm text-white">Reserve &amp; Pay Later</div>
+                    <p className="text-xs text-slate-400 mt-1 leading-relaxed">
+                      Lock stock for 30 minutes and complete payment from My Orders
+                    </p>
                   </button>
                 </div>
 
-                <p className="text-xs text-gray-400 mt-3 bg-[#0b0c10] p-3 rounded-xl border border-gray-800/80">
-                  {paymentMode === 'instant' ? t('instant_payment_desc') : t('manual_payment_notice')}
-                </p>
+                {/* Contextual Payment Preview */}
+                {paymentMode === 'instant' ? (
+                  <div className="mt-4 bg-[#090b12] border border-emerald-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-center gap-4">
+                    {/* Stylized Simulated PromptPay Badge */}
+                    <div className="w-20 h-20 rounded-xl bg-white p-2 flex-shrink-0 shadow-lg flex items-center justify-center">
+                      <svg viewBox="0 0 36 36" className="w-full h-full text-slate-900" fill="currentColor">
+                        <rect x="2" y="2" width="10" height="10" rx="1.5" />
+                        <rect x="4.5" y="4.5" width="5" height="5" fill="#fff" />
+                        <rect x="6" y="6" width="2" height="2" />
+                        <rect x="24" y="2" width="10" height="10" rx="1.5" />
+                        <rect x="26.5" y="4.5" width="5" height="5" fill="#fff" />
+                        <rect x="28" y="6" width="2" height="2" />
+                        <rect x="2" y="24" width="10" height="10" rx="1.5" />
+                        <rect x="4.5" y="26.5" width="5" height="5" fill="#fff" />
+                        <rect x="6" y="28" width="2" height="2" />
+                        <rect x="15" y="4" width="3" height="3" />
+                        <rect x="19" y="8" width="3" height="3" />
+                        <rect x="15" y="14" width="6" height="6" rx="1" fill="#10b981" />
+                        <rect x="4" y="16" width="4" height="3" />
+                        <rect x="10" y="15" width="3" height="5" />
+                        <rect x="24" y="16" width="4" height="4" />
+                        <rect x="30" y="15" width="4" height="3" />
+                        <rect x="15" y="24" width="3" height="4" />
+                        <rect x="20" y="26" width="4" height="3" />
+                        <rect x="26" y="24" width="3" height="5" />
+                        <rect x="31" y="28" width="3" height="6" />
+                        <rect x="16" y="31" width="6" height="3" />
+                      </svg>
+                    </div>
+                    <div className="text-center sm:text-left">
+                      <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-400 mb-1">
+                        {t('scan_to_pay')} — Instant Simulation
+                      </div>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {t('instant_payment_desc')}
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-4 bg-amber-500/[0.06] border border-amber-500/20 rounded-2xl p-4 flex items-start gap-3">
+                    <ClockIcon className="w-4.5 h-4.5 text-amber-400 flex-shrink-0 mt-0.5" />
+                    <p className="text-xs text-amber-200/80 leading-relaxed">
+                      {t('manual_payment_notice')}
+                    </p>
+                  </div>
+                )}
               </div>
 
-              <button 
+              {/* Submit CTA */}
+              <button
                 type="submit"
                 disabled={submitting || cartItems.length === 0}
-                className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-black rounded-xl font-black text-lg transition-transform shadow-[0_0_20px_rgba(16,185,129,0.2)] hover:shadow-[0_0_25px_rgba(16,185,129,0.4)] active:scale-95 flex items-center justify-center gap-2"
+                className={`w-full py-4 px-6 rounded-xl font-extrabold text-sm sm:text-base transition-all active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 ${
+                  paymentMode === 'instant'
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 shadow-[0_14px_30px_-10px_rgba(16,185,129,0.55)]'
+                    : 'bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 shadow-[0_14px_30px_-10px_rgba(245,158,11,0.5)]'
+                }`}
               >
-                {submitting ? t('creating_order') : (paymentMode === 'instant' ? t('pay_now_instant') : t('place_order'))}
-                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth={3} stroke="currentColor" className="w-5 h-5">
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-                </svg>
+                {submitting
+                  ? t('creating_order')
+                  : paymentMode === 'instant'
+                  ? `${t('pay_now_instant')} • ${formatCurrency(finalTotal)}`
+                  : t('place_order')}
+                <CheckIcon className="w-4.5 h-4.5" />
               </button>
             </form>
           </div>
 
-          {/* 🟢 คอลัมน์ขวา: สรุปคำสั่งซื้อ (พื้นที่ 5 ส่วน) */}
-          <div className="lg:col-span-5">
-            <div className="bg-[#161821] rounded-2xl border border-gray-800 p-6 md:p-8 sticky top-24">
-              <h3 className="text-lg font-bold text-white mb-6 border-b border-gray-800 pb-4 uppercase tracking-wider">{t('order_summary')}</h3>
-                
-              <ul className="space-y-4 mb-6">
-                {cartItems.map(item => {
-                  const pricePerItemAfterDiscount = item.price - (item.price * (item.discount_percent || 0) / 100);
-                  const itemTotal = (pricePerItemAfterDiscount * item.cartQuantity) * (1 - discountPercent / 100);
-                
+          {/* Right Column: Sticky Order Summary */}
+          <aside className="lg:col-span-5 lg:sticky lg:top-24">
+            <div className="glass-panel rounded-3xl p-6 sm:p-7">
+              <h3 className="text-xs font-bold text-slate-400 mb-5 pb-4 border-b border-white/[0.07] uppercase tracking-[0.16em]">
+                {t('order_summary')}
+              </h3>
+
+              <ul className="space-y-4 mb-6 max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
+                {cartItems.map((item) => {
+                  const unitNet = getNetPrice(item.price, item.discount_percent);
+                  const itemTotal = unitNet * item.cartQuantity * (1 - discountPercent / 100);
+
                   return (
-                    <li key={item.id} className="flex gap-4 items-center">
-                      <div className="w-12 h-16 bg-gray-900 rounded-md overflow-hidden flex-shrink-0 border border-gray-800">
-                        <img src={item.image_url ? (item.image_url.startsWith('/') ? `${import.meta.env.VITE_API_URL || 'http://localhost:8080'}${item.image_url}` : item.image_url) : 'https://via.placeholder.com/150x200'} alt={item.name} className="w-full h-full object-cover" />
+                    <li key={item.id} className="flex gap-3.5 items-center">
+                      <div className="w-12 h-16 bg-[#0a0c14] rounded-lg overflow-hidden flex-shrink-0 border border-white/[0.08]">
+                        <img
+                          src={resolveImageUrl(item.image_url)}
+                          alt={item.name}
+                          onError={handleImageError}
+                          className="w-full h-full object-cover"
+                        />
                       </div>
-                      <div className="flex flex-col flex-1 truncate">
-                        <span className="text-gray-200 font-bold text-sm truncate">{item.name}</span>
-                        <span className="text-gray-500 text-xs mt-1">
-                          {item.cartQuantity} x ฿{pricePerItemAfterDiscount.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                      <div className="flex flex-col flex-1 min-w-0">
+                        <span className="text-white font-bold text-sm truncate">{item.name}</span>
+                        <span className="text-slate-500 text-xs mt-0.5 tabular-nums">
+                          {item.cartQuantity} × {formatCurrency(unitNet)}
                         </span>
                       </div>
-                      <span className="text-white font-black text-sm whitespace-nowrap">
-                        ฿{itemTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}
+                      <span className="text-white font-bold text-sm whitespace-nowrap tabular-nums">
+                        {formatCurrency(itemTotal)}
                       </span>
                     </li>
                   );
                 })}
               </ul>
 
-              <div className="border-t border-gray-800 pt-4 space-y-3 mb-4">
-                <div className="flex justify-between items-center text-sm">
-                  <span className="text-gray-500 font-medium">{t('subtotal')}</span>
-                  <span className="text-white font-bold">฿{totalPrice.toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+              <div className="border-t border-white/[0.07] pt-4 space-y-2.5 text-sm mb-4">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-400">{t('subtotal')}</span>
+                  <span className="text-slate-200 font-bold tabular-nums">{formatCurrency(totalPrice)}</span>
                 </div>
-                
+
                 {discountPercent > 0 && (
-                  <div className="flex justify-between items-center text-sm text-emerald-400">
-                    <span className="font-bold">Discount ({discountPercent}%)</span>
-                    <span className="font-bold">-฿{(totalPrice - finalTotal).toLocaleString(undefined, {minimumFractionDigits: 2})}</span>
+                  <div className="flex justify-between items-center text-emerald-400">
+                    <span className="font-semibold">
+                      Coupon ({appliedCoupon} • -{discountPercent}%)
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      -{formatCurrency(totalPrice - finalTotal)}
+                    </span>
                   </div>
                 )}
               </div>
-                
-              <div className="border-t border-gray-800 pt-4 flex justify-between items-center mt-2">
-                <span className="text-gray-400 font-bold uppercase tracking-widest text-sm">{t('total')}</span>
-                <span className="text-3xl font-black text-white">
-                  ฿{finalTotal.toLocaleString(undefined, {minimumFractionDigits: 2})}
+
+              <div className="border-t border-white/[0.08] pt-5 flex justify-between items-baseline">
+                <span className="text-slate-400 font-bold uppercase tracking-widest text-xs">
+                  {t('total')}
+                </span>
+                <span className="text-3xl font-display font-bold text-white tabular-nums">
+                  {formatCurrency(finalTotal)}
                 </span>
               </div>
-            </div>
-          </div>
 
+              <div className="mt-6 pt-5 border-t border-white/[0.06] flex items-center gap-2.5 text-xs text-slate-400">
+                <ShieldCheckIcon className="w-4.5 h-4.5 text-emerald-400 flex-shrink-0" />
+                <span>Atomic row-locked transaction guarantees zero overselling.</span>
+              </div>
+            </div>
+          </aside>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

@@ -113,14 +113,7 @@ export default function Checkout() {
 
       const createdOrderId = orderRes.data.order_id;
 
-      if (paymentMode === 'instant' && createdOrderId) {
-        await axios.post(
-          `${API_URL}/orders/${createdOrderId}/pay`,
-          {},
-          { headers: { Authorization: `Bearer ${token}` } }
-        );
-      }
-
+      // Order is created and stock is reserved — clear purchased items immediately to prevent duplicate orders
       const currentCart = JSON.parse(localStorage.getItem('cart')) || [];
       const updatedCart = currentCart.filter(
         (cartItem) => !cartItems.some((checkoutItem) => checkoutItem.id === cartItem.id)
@@ -130,18 +123,44 @@ export default function Checkout() {
       localStorage.removeItem('checkout_items');
       window.dispatchEvent(new Event('cartUpdated'));
 
-      if (paymentMode === 'instant') {
-        toast.success(t('toast_order_paid_keys'), {
-          id: loadingToast,
-          duration: 5000,
-        });
+      if (paymentMode === 'instant' && createdOrderId) {
+        try {
+          await axios.post(
+            `${API_URL}/orders/${createdOrderId}/pay`,
+            {},
+            { headers: { Authorization: `Bearer ${token}` } }
+          );
+          toast.success(t('toast_order_paid_keys'), {
+            id: loadingToast,
+            duration: 5000,
+          });
+        } catch (payError) {
+          const isMissingRoute =
+            payError.response?.status === 404 && !payError.response?.data?.error;
+          if (isMissingRoute) {
+            toast.error(
+              t('toast_order_created_pay_unavailable', { id: createdOrderId }),
+              { id: loadingToast, duration: 7000 }
+            );
+          } else {
+            toast.error(
+              t('toast_order_created_pay_failed', {
+                id: createdOrderId,
+                msg: payError.response?.data?.error || payError.message,
+              }),
+              { id: loadingToast, duration: 6000 }
+            );
+          }
+        }
       } else {
         toast.success(t('order_pending_confirmation'), { id: loadingToast, duration: 5000 });
       }
       navigate('/my-orders');
     } catch (error) {
       toast.error(
-        'สร้างคำสั่งซื้อไม่สำเร็จ: ' + (error.response?.data?.error || error.message),
+        t('err_create_order_failed', {
+          msg: error.response?.data?.error || error.message,
+        }),
         { id: loadingToast }
       );
     } finally {

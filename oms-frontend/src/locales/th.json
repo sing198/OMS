@@ -116,5 +116,9 @@
   "toast_paying_order": "กำลังยืนยันการชำระเงินและออกคีย์เกม...",
   "toast_cancelling_order": "กำลังยกเลิกคำสั่งซื้อ...",
   "toast_order_cancelled": "ยกเลิกคำสั่งซื้อและคืนสต็อกเรียบร้อยแล้ว",
-  "toast_copied_all": "คัดลอกทั้งหมด {{count}} คีย์แล้ว!"
+  "toast_copied_all": "คัดลอกทั้งหมด {{count}} คีย์แล้ว!",
+  "err_create_order_failed": "สร้างคำสั่งซื้อไม่สำเร็จ: {{msg}}",
+  "toast_order_created_pay_unavailable": "สร้างคำสั่งซื้อ #{{id}} แล้ว (รอชำระเงิน) แต่เซิร์ฟเวอร์ Backend ยังไม่มี endpoint จ่ายเงินทันที — กรุณา redeploy oms-backend",
+  "toast_order_created_pay_failed": "สร้างคำสั่งซื้อ #{{id}} แล้ว (รอชำระเงิน) แต่ยืนยันการชำระเงินไม่สำเร็จ: {{msg}}",
+  "err_endpoint_upgrade_required": "เซิร์ฟเวอร์ Backend ยังเป็นเวอร์ชันเก่าที่ยังไม่มี endpoint นี้ กรุณา redeploy oms-backend ล่าสุด"
 }

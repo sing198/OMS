@@ -116,5 +116,9 @@
   "toast_paying_order": "Confirming payment & issuing keys...",
   "toast_cancelling_order": "Cancelling order...",
   "toast_order_cancelled": "Order cancelled and stock restored",
-  "toast_copied_all": "Copied all {{count}} keys!"
+  "toast_copied_all": "Copied all {{count}} keys!",
+  "err_create_order_failed": "Failed to create order: {{msg}}",
+  "toast_order_created_pay_unavailable": "Order #{{id}} created (Pending). Instant pay isn't active on the backend yet — redeploy oms-backend or confirm payment in Admin.",
+  "toast_order_created_pay_failed": "Order #{{id}} created (Pending), but instant payment failed: {{msg}}",
+  "err_endpoint_upgrade_required": "This backend server does not have the latest payment/cancel endpoints yet — please redeploy oms-backend."
 }

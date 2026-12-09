@@ -91,9 +91,14 @@ export default function MyOrders() {
       toast.success(t('toast_order_paid_keys'), { id: toastId });
       setReloadTick((n) => n + 1);
     } catch (error) {
-      toast.error('ชำระเงินไม่สำเร็จ: ' + (error.response?.data?.error || error.message), {
-        id: toastId,
-      });
+      const isMissingRoute =
+        error.response?.status === 404 && !error.response?.data?.error;
+      toast.error(
+        isMissingRoute
+          ? t('err_endpoint_upgrade_required')
+          : 'ชำระเงินไม่สำเร็จ: ' + (error.response?.data?.error || error.message),
+        { id: toastId, duration: isMissingRoute ? 6000 : 4000 }
+      );
     } finally {
       setProcessingOrderId(null);
     }
@@ -115,9 +120,14 @@ export default function MyOrders() {
       setCancelTargetId(null);
       setReloadTick((n) => n + 1);
     } catch (error) {
-      toast.error('ยกเลิกไม่สำเร็จ: ' + (error.response?.data?.error || error.message), {
-        id: toastId,
-      });
+      const isMissingRoute =
+        error.response?.status === 404 && !error.response?.data?.error;
+      toast.error(
+        isMissingRoute
+          ? t('err_endpoint_upgrade_required')
+          : 'ยกเลิกไม่สำเร็จ: ' + (error.response?.data?.error || error.message),
+        { id: toastId, duration: isMissingRoute ? 6000 : 4000 }
+      );
     } finally {
       setProcessingOrderId(null);
     }

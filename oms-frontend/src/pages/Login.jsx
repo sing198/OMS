@@ -47,6 +47,7 @@ export default function Login() {
       const token = response.data.token;
       localStorage.setItem('token', token);
       localStorage.setItem('username', response.data.name);
+      localStorage.setItem('user_email', response.data.email || email.trim());
 
       toast.success(t('toast_signed_in'), { id: loadingToast });
 
@@ -88,7 +89,7 @@ export default function Login() {
                 </span>
               </h2>
               <p className="text-slate-400 text-base leading-relaxed max-w-md">
-                {t('store_login_subtitle')}. Official activation codes with concurrency-safe stock protection.
+                {t('store_login_subtitle')}. Copy your keys directly from your web vault with concurrency-safe stock protection.
               </p>
             </div>
           </div>
@@ -123,7 +124,7 @@ export default function Login() {
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-400">
                 <ShieldCheckIcon className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" />
-                <span className="truncate font-semibold">100% Official</span>
+                <span className="truncate font-semibold">Web Key Vault</span>
               </div>
               <div className="flex items-center gap-2 text-xs text-slate-400">
                 <LockIcon className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />

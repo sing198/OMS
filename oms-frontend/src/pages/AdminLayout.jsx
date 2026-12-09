@@ -53,6 +53,7 @@ export default function AdminLayout() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('username');
+    localStorage.removeItem('user_email');
     toast.success('ออกจากระบบแอดมิน');
     navigate('/');
   };

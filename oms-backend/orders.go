@@ -27,8 +27,11 @@ func (e *orderError) Error() string { return e.message }
 func createOrderHandler(c *gin.Context) {
 	var req OrderRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(400, gin.H{"error": "กรุณาระบุอีเมลและรายการสินค้าที่มีจำนวนเป็นบวก (ไม่เกิน 100 รายการ)"})
+		c.JSON(400, gin.H{"error": "ข้อมูลคำสั่งซื้อไม่ถูกต้อง กรุณาตรวจสอบรายการสินค้าและจำนวน (ไม่เกิน 100 รายการ)"})
 		return
+	}
+	if strings.TrimSpace(req.DeliveryEmail) == "" {
+		req.DeliveryEmail = c.GetString("user_email")
 	}
 	order, err := placeOrder(DB, c.MustGet("user_id").(int), req)
 	if err != nil {

@@ -83,7 +83,7 @@ type OrderRequest struct {
 		Quantity  int `json:"quantity" binding:"required,gt=0,lte=10000"`
 	} `json:"items" binding:"required,min=1,max=100,dive"`
 	CouponCode    string `json:"coupon_code"`
-	DeliveryEmail string `json:"delivery_email" binding:"required,email"`
+	DeliveryEmail string `json:"delivery_email" binding:"omitempty,email"`
 }
 
 // ==========================================
@@ -176,6 +176,7 @@ func AuthMiddleware() gin.HandlerFunc {
 			return
 		}
 		c.Set("user_id", user.ID)
+		c.Set("user_email", user.Email)
 		c.Set("role", strings.ToLower(user.Role))
 		c.Next()
 	}
@@ -378,6 +379,7 @@ func main() {
 			"message": "เข้าสู่ระบบสำเร็จ",
 			"token":   tokenString,
 			"name":    user.Name,
+			"email":   user.Email,
 			"role":    user.Role,
 		})
 	})

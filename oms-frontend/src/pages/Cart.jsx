@@ -362,11 +362,11 @@ export default function Cart() {
                 <div className="mt-5 pt-5 border-t border-white/[0.06] space-y-2.5 text-xs text-slate-400">
                   <div className="flex items-center gap-2">
                     <ZapIcon className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
-                    <span>Digital activation keys delivered immediately</span>
+                    <span>Digital keys unlock directly in your web vault</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <ShieldCheckIcon className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" />
-                    <span>100% authentic Steam, Epic, EA & Ubisoft keys</span>
+                    <span>Keys for Steam, Epic, EA &amp; Ubisoft catalog</span>
                   </div>
                   <div className="flex items-center gap-2">
                     <LockIcon className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />

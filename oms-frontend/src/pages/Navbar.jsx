@@ -93,6 +93,7 @@ export default function Navbar() {
   const handleLogout = () => {
     localStorage.removeItem('token');
     localStorage.removeItem('username');
+    localStorage.removeItem('user_email');
     setAuth({ username: null, role: null });
     toast.success(t('toast_logged_out'));
     navigate('/');

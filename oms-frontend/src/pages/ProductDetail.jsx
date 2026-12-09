@@ -360,13 +360,13 @@ export default function ProductDetail() {
                   },
                   {
                     step: '02',
-                    title: 'Key Generated',
-                    desc: 'Unique DGK activation key appears in My Orders & email.',
+                    title: 'Key Unlocked',
+                    desc: 'Your key appears directly inside My Orders & Keys on this website.',
                   },
                   {
                     step: '03',
-                    title: `Redeem on ${game.platform || 'Steam'}`,
-                    desc: 'Copy your key and activate directly in the game launcher.',
+                    title: 'Copy Directly on Site',
+                    desc: `Copy your ${game.platform || 'Steam'} key with one click — no email waiting.`,
                   },
                 ].map((s) => (
                   <li key={s.step} className="flex gap-3.5 items-start">

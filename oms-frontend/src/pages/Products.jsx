@@ -644,7 +644,7 @@ export default function Products() {
           <div className="space-y-2">
             <BrandLogo size="sm" onClick={() => navigate('/products')} />
             <p className="text-xs text-slate-500 max-w-sm">
-              © {new Date().getFullYear()} DGKeys Digital Storefront. Instant activation keys with safe stock reservation.
+              © {new Date().getFullYear()} DGKeys Digital Storefront. Instant web key vault with safe stock reservation.
             </p>
           </div>
 

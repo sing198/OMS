@@ -6,13 +6,14 @@ import { useTranslation } from 'react-i18next';
 import Navbar from './Navbar';
 import {
   ArrowLeftIcon,
-  MailIcon,
+  KeyIcon,
   TicketIcon,
   ZapIcon,
   ClockIcon,
   CheckIcon,
   LockIcon,
   ShieldCheckIcon,
+  AlertTriangleIcon,
   XIcon,
 } from '../components/Icons';
 import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
@@ -26,13 +27,14 @@ export default function Checkout() {
       return [];
     }
   });
-  const [email, setEmail] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [paymentMode, setPaymentMode] = useState('instant'); // 'instant' | 'later'
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
   const [discountPercent, setDiscountPercent] = useState(0);
   const [applyingCoupon, setApplyingCoupon] = useState(false);
+
+  const accountEmail = localStorage.getItem('user_email') || '';
 
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -80,11 +82,6 @@ export default function Checkout() {
     e.preventDefault();
     if (submitting) return;
 
-    if (!email) {
-      toast.error('กรุณาระบุอีเมลเพื่อรับคีย์เกม');
-      return;
-    }
-
     const token = localStorage.getItem('token');
     if (!token) {
       toast.error(t('err_login_required'));
@@ -104,7 +101,7 @@ export default function Checkout() {
       const payload = {
         items: orderItems,
         coupon_code: appliedCoupon,
-        delivery_email: email,
+        delivery_email: accountEmail || 'vault@dgkeys.demo',
       };
 
       const orderRes = await axios.post(`${API_URL}/orders`, payload, {
@@ -224,27 +221,38 @@ export default function Checkout() {
                   {t('payment_details')}
                 </h2>
                 <p className="text-xs text-slate-400">
-                  Enter your delivery email and select how you would like to complete payment.
+                  {t('delivery_email_notice')}
                 </p>
               </div>
 
-              {/* Delivery Email */}
-              <div>
-                <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
-                  {t('delivery_email')} <span className="text-rose-500">*</span>
-                </label>
-                <div className="relative group">
-                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="email"
-                    required
-                    placeholder="yourmail@example.com"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full pl-10 pr-4 py-3.5 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
-                  />
+              {/* Explicit Mock-up / Demo Sandbox Disclaimer */}
+              <div className="rounded-2xl bg-amber-500/[0.08] border border-amber-500/30 p-4 flex items-start gap-3.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 flex-shrink-0">
+                  <AlertTriangleIcon className="w-4.5 h-4.5" />
                 </div>
-                <p className="text-xs text-slate-500 mt-2">{t('delivery_email_notice')}</p>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-amber-300">
+                    {t('demo_checkout_title')}
+                  </div>
+                  <p className="text-xs text-amber-100/75 mt-1 leading-relaxed">
+                    {t('demo_checkout_desc')}
+                  </p>
+                </div>
+              </div>
+
+              {/* On-Site Key Vault Delivery (No email input needed) */}
+              <div className="rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 p-4 flex items-start gap-3.5">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400 flex-shrink-0">
+                  <KeyIcon className="w-4.5 h-4.5" />
+                </div>
+                <div>
+                  <div className="text-xs sm:text-sm font-bold text-emerald-300">
+                    {t('vault_delivery_title')}
+                  </div>
+                  <p className="text-xs text-slate-300/80 mt-1 leading-relaxed">
+                    {t('vault_delivery_desc')}
+                  </p>
+                </div>
               </div>
 
               {/* Coupon Code */}

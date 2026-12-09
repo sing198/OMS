@@ -311,7 +311,7 @@ export default function MyOrders() {
 
                       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-400">
                         <span>{new Date(order.created_at).toLocaleString()}</span>
-                        {order.delivery_email && (
+                        {order.delivery_email && order.delivery_email !== 'vault@dgkeys.demo' && (
                           <span className="inline-flex items-center gap-1 text-slate-300">
                             <MailIcon className="w-3.5 h-3.5 text-slate-500" />
                             {order.delivery_email}

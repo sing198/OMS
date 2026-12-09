@@ -102,7 +102,7 @@ export default function Register() {
               </span>
             </h2>
             <p className="text-slate-400 text-base leading-relaxed max-w-md">
-              {t('register_subtitle')}. Track orders, apply promo coupons, and access your activation keys anytime.
+              {t('register_subtitle')}. Track orders, apply promo coupons, and copy your keys right from your account vault.
             </p>
           </div>
 

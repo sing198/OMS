@@ -17,6 +17,8 @@ import {
   LockIcon,
   XIcon,
   TagIcon,
+  AlertTriangleIcon,
+  SparklesIcon,
 } from '../components/Icons';
 import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
 
@@ -24,6 +26,7 @@ export default function Cart() {
   const [cartItems, setCartItems] = useState([]);
   const [verifying, setVerifying] = useState(true);
   const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [recommendedState, setRecommendedState] = useState({ loaded: false, games: [] });
   const navigate = useNavigate();
   const { t } = useTranslation();
 
@@ -78,10 +81,56 @@ export default function Cart() {
     fetchAndVerifyCart();
   }, []);
 
+  useEffect(() => {
+    if (verifying || cartItems.length > 0 || recommendedState.loaded) return;
+
+    let active = true;
+    const loadRecommended = async () => {
+      try {
+        const res = await axios.get(`${API_URL}/products?limit=4`);
+        if (!active) return;
+        const list = Array.isArray(res.data?.data)
+          ? res.data.data
+          : Array.isArray(res.data)
+          ? res.data
+          : [];
+        const available = list
+          .filter((p) => p && p.is_active !== false && (Number(p.stock_quantity) || 0) > 0)
+          .slice(0, 4);
+        setRecommendedState({ loaded: true, games: available });
+      } catch {
+        if (active) setRecommendedState({ loaded: true, games: [] });
+      }
+    };
+
+    loadRecommended();
+    return () => {
+      active = false;
+    };
+  }, [verifying, cartItems.length, recommendedState.loaded]);
+
   const updateCart = (newCart) => {
     setCartItems(newCart);
     localStorage.setItem('cart', JSON.stringify(newCart));
     window.dispatchEvent(new Event('cartUpdated'));
+  };
+
+  const quickAddGame = (game) => {
+    const existingIndex = cartItems.findIndex((item) => item.id === game.id);
+    let newCart;
+    if (existingIndex !== -1) {
+      if (cartItems[existingIndex].cartQuantity >= game.stock_quantity) {
+        toast.error(t('err_stock_limit', { name: game.name }));
+        return;
+      }
+      newCart = cartItems.map((item, idx) =>
+        idx === existingIndex ? { ...item, cartQuantity: item.cartQuantity + 1 } : item
+      );
+    } else {
+      newCart = [...cartItems, { ...game, cartQuantity: 1 }];
+    }
+    updateCart(newCart);
+    toast.success(t('toast_added_cart', { name: game.name }));
   };
 
   const removeFromCart = (productId) => {
@@ -173,24 +222,123 @@ export default function Cart() {
             </div>
           </div>
         ) : cartItems.length === 0 ? (
-          <div className="glass-panel rounded-3xl flex-1 flex flex-col items-center justify-center text-center py-20 px-6">
-            <div className="w-20 h-20 rounded-3xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-slate-400 mb-6">
-              <CartIcon className="w-9 h-9" />
+          <div className="space-y-8">
+            <div className="glass-panel rounded-3xl flex flex-col items-center justify-center text-center py-16 sm:py-20 px-6">
+              <div className="w-20 h-20 rounded-3xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center text-slate-400 mb-6">
+                <CartIcon className="w-9 h-9" />
+              </div>
+              <h2 className="text-2xl font-display font-bold text-white mb-2">
+                {t('cart_empty_title')}
+              </h2>
+              <p className="text-slate-400 text-sm max-w-md mb-8">
+                {t('cart_empty_desc')}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigate('/products')}
+                className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white px-7 py-3.5 rounded-xl font-bold text-sm transition-all shadow-[0_12px_30px_-8px_rgba(244,63,94,0.55)] inline-flex items-center gap-2 cursor-pointer"
+              >
+                {t('continue_shopping')}
+                <ArrowRightIcon className="w-4 h-4" />
+              </button>
             </div>
-            <h2 className="text-2xl font-display font-bold text-white mb-2">
-              {t('cart_empty_title')}
-            </h2>
-            <p className="text-slate-400 text-sm max-w-md mb-8">
-              {t('cart_empty_desc')}
-            </p>
-            <button
-              type="button"
-              onClick={() => navigate('/products')}
-              className="bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white px-7 py-3.5 rounded-xl font-bold text-sm transition-all shadow-[0_12px_30px_-8px_rgba(244,63,94,0.55)] inline-flex items-center gap-2 cursor-pointer"
-            >
-              {t('continue_shopping')}
-              <ArrowRightIcon className="w-4 h-4" />
-            </button>
+
+            {/* Compact Quick-Add Strip */}
+            {(!recommendedState.loaded || recommendedState.games.length > 0) && (
+              <section className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <span className="w-7 h-7 rounded-lg bg-rose-500/15 border border-rose-500/25 flex items-center justify-center text-rose-400">
+                      <SparklesIcon className="w-3.5 h-3.5" />
+                    </span>
+                    <h3 className="text-base sm:text-lg font-display font-bold text-white tracking-tight">
+                      {t('related_games')}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => navigate('/products')}
+                    className="text-xs font-bold text-slate-400 hover:text-white transition-colors inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    {t('shop_now')}
+                    <ArrowRightIcon className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {!recommendedState.loaded ? (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {[1, 2, 3, 4].map((n) => (
+                      <div key={n} className="glass-card rounded-2xl h-64 skeleton-shimmer" />
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    {recommendedState.games.map((game) => {
+                      const discount = game.discount_percent || 0;
+                      const netPrice = getNetPrice(game.price, discount);
+
+                      return (
+                        <div
+                          key={game.id}
+                          className="glass-card card-shine rounded-2xl overflow-hidden flex flex-col border border-white/[0.08] hover:border-white/[0.16] hover:-translate-y-0.5 transition-all group"
+                        >
+                          <div
+                            onClick={() => navigate(`/product/${game.id}`)}
+                            className="relative aspect-[16/10] bg-[#0a0c14] overflow-hidden cursor-pointer border-b border-white/[0.06]"
+                          >
+                            <img
+                              src={resolveImageUrl(game.image_url)}
+                              alt={game.name}
+                              onError={handleImageError}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-[#090b12]/80 via-transparent to-transparent" />
+                            {discount > 0 && (
+                              <span className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 bg-rose-600/95 text-white text-[10px] font-extrabold px-2 py-0.5 rounded-md shadow-sm">
+                                -{discount}%
+                              </span>
+                            )}
+                            <div className="absolute bottom-2.5 left-2.5">
+                              <PlatformBadge platform={game.platform || 'Steam'} compact />
+                            </div>
+                          </div>
+
+                          <div className="p-3.5 flex flex-col flex-1 justify-between gap-3">
+                            <h4
+                              onClick={() => navigate(`/product/${game.id}`)}
+                              className="font-bold text-sm text-white group-hover:text-rose-300 transition-colors line-clamp-1 cursor-pointer"
+                            >
+                              {game.name}
+                            </h4>
+
+                            <div className="flex items-end justify-between gap-2">
+                              <div>
+                                {discount > 0 && (
+                                  <span className="text-[11px] text-slate-500 line-through block tabular-nums leading-tight">
+                                    {formatCurrency(game.price)}
+                                  </span>
+                                )}
+                                <span className="text-base font-display font-bold text-white tabular-nums leading-none">
+                                  {formatCurrency(netPrice)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => quickAddGame(game)}
+                                className="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500 text-emerald-300 hover:text-slate-950 border border-emerald-500/30 font-bold text-xs transition-all inline-flex items-center gap-1 cursor-pointer active:scale-[0.97]"
+                              >
+                                <PlusIcon className="w-3.5 h-3.5" />
+                                {t('add_to_cart')}
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            )}
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
@@ -200,11 +348,12 @@ export default function Cart() {
                 const discount = item.discount_percent || 0;
                 const unitNet = getNetPrice(item.price, discount);
                 const lineTotal = unitNet * item.cartQuantity;
+                const isLowStock = Number(item.stock_quantity) > 0 && Number(item.stock_quantity) <= 5;
 
                 return (
                   <div
                     key={item.id}
-                    className="glass-card rounded-2xl p-4 sm:p-5 flex gap-4 sm:gap-5 hover:border-white/[0.14] transition-all group"
+                    className="glass-card card-shine rounded-2xl p-4 sm:p-5 flex gap-4 sm:gap-5 hover:border-white/[0.16] transition-all group"
                   >
                     {/* Cover */}
                     <div
@@ -246,8 +395,14 @@ export default function Cart() {
                               <TagIcon className="w-2.5 h-2.5" />-{discount}%
                             </span>
                           )}
+                          {isLowStock && (
+                            <span className="inline-flex items-center gap-1 bg-amber-500/15 text-amber-300 border border-amber-500/30 text-[10px] font-extrabold px-2 py-0.5 rounded-md tabular-nums">
+                              <AlertTriangleIcon className="w-2.5 h-2.5 flex-shrink-0" />
+                              Only {item.stock_quantity} left
+                            </span>
+                          )}
                           {item.cartQuantity > 1 && (
-                            <span className="bg-amber-500/12 border border-amber-500/25 text-amber-300 text-[10px] font-bold px-2 py-0.5 rounded-md">
+                            <span className="bg-sky-500/12 border border-sky-500/25 text-sky-300 text-[10px] font-bold px-2 py-0.5 rounded-md">
                               {t('multiple_items_selected')}
                             </span>
                           )}
@@ -328,18 +483,32 @@ export default function Cart() {
                   <div className="flex justify-between text-slate-400">
                     <span>{t('delivery')}</span>
                     <span className="text-emerald-400 font-bold text-xs uppercase tracking-wider">
-                      Instant & Free
+                      Instant &amp; Free
                     </span>
                   </div>
                 </div>
 
-                <div className="border-t border-white/[0.08] pt-5 mb-6 flex justify-between items-baseline">
-                  <span className="text-xs font-bold uppercase tracking-widest text-slate-400">
-                    {t('estimated_total')}
-                  </span>
-                  <span className="text-3xl font-display font-bold text-white tabular-nums">
-                    {formatCurrency(totalPrice)}
-                  </span>
+                <div className="border-t border-white/[0.08] pt-5 mb-5 space-y-3">
+                  <div className="flex justify-between items-baseline">
+                    <span className="text-xs font-bold uppercase tracking-widest text-slate-400">
+                      {t('estimated_total')}
+                    </span>
+                    <span className="text-3xl font-display font-bold text-white tabular-nums">
+                      {formatCurrency(totalPrice)}
+                    </span>
+                  </div>
+
+                  {totalSavings > 0 && (
+                    <div className="flex items-center justify-between gap-2 bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 rounded-xl px-3.5 py-2 text-xs font-bold">
+                      <span className="inline-flex items-center gap-1.5">
+                        <SparklesIcon className="w-3.5 h-3.5 text-emerald-400" />
+                        {t('you_save')}
+                      </span>
+                      <span className="tabular-nums text-emerald-200">
+                        {formatCurrency(totalSavings)}
+                      </span>
+                    </div>
+                  )}
                 </div>
 
                 <button

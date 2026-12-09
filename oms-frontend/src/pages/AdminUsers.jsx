@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useMemo } from 'react';
 import axios from 'axios';
 import toast from 'react-hot-toast';
 import ConfirmModal from '../components/ConfirmModal';
@@ -11,6 +11,14 @@ import {
   ChevronRightIcon,
 } from '../components/Icons';
 import { API_URL, formatCurrency } from '../utils/media';
+
+const AVATAR_GRADIENTS = [
+  'from-rose-500/80 to-pink-600/80 border-rose-400/25',
+  'from-sky-500/80 to-indigo-600/80 border-sky-400/25',
+  'from-emerald-500/80 to-teal-600/80 border-emerald-400/25',
+  'from-amber-500/80 to-orange-600/80 border-amber-400/25',
+  'from-violet-500/80 to-fuchsia-600/80 border-violet-400/25',
+];
 
 function getInitialTokenInfo() {
   const token = localStorage.getItem('token');
@@ -49,6 +57,11 @@ export default function AdminUsers() {
   const [tokenInfo] = useState(getInitialTokenInfo);
   const currentAdminId = tokenInfo.id;
   const userRole = tokenInfo.role;
+
+  const pageStats = useMemo(() => {
+    const banned = users.filter((u) => u.status === 'Banned').length;
+    return { active: users.length - banned, banned };
+  }, [users]);
 
   useEffect(() => {
     let active = true;
@@ -195,12 +208,23 @@ export default function AdminUsers() {
           <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-rose-400 mb-1">
             Accounts &amp; Permissions
           </p>
-          <h2 className="text-3xl font-display font-bold text-white tracking-tight flex items-center gap-3">
+          <h2 className="text-3xl font-display font-bold text-white tracking-tight flex flex-wrap items-center gap-3">
             User Management
             <span className="text-xs font-bold text-slate-300 bg-white/[0.05] border border-white/[0.08] px-3 py-1 rounded-full tabular-nums">
               {totalItems}
             </span>
           </h2>
+          <div className="flex flex-wrap items-center gap-2 mt-2.5">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+              Active: {pageStats.active}
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/10 text-rose-300 border border-rose-500/20 tabular-nums">
+              <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+              Banned: {pageStats.banned}
+            </span>
+            <span className="text-[11px] text-slate-500 font-medium">on this page</span>
+          </div>
         </div>
 
         <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
@@ -263,11 +287,38 @@ export default function AdminUsers() {
             </thead>
             <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr>
-                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
-                    Loading users...
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-4 w-8 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex items-center gap-3">
+                        <div className="w-9 h-9 rounded-xl skeleton-shimmer flex-shrink-0" />
+                        <div className="space-y-2 flex-1 max-w-[200px]">
+                          <div className="h-4 w-28 rounded-md skeleton-shimmer" />
+                          <div className="h-3.5 w-40 rounded-md skeleton-shimmer" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-5 w-16 mx-auto rounded-full skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-5 w-16 mx-auto rounded-full skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="h-4 w-20 ml-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex justify-end gap-2">
+                        <div className="h-7 w-16 rounded-lg skeleton-shimmer" />
+                        <div className="h-7 w-12 rounded-lg skeleton-shimmer" />
+                        <div className="h-7 w-12 rounded-lg skeleton-shimmer" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : users.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
@@ -289,7 +340,11 @@ export default function AdminUsers() {
                       </td>
                       <td className="py-4 px-5">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-slate-700 to-slate-800 border border-white/[0.08] flex items-center justify-center text-xs font-extrabold text-white flex-shrink-0">
+                          <div
+                            className={`w-9 h-9 rounded-xl bg-gradient-to-br border flex items-center justify-center text-xs font-extrabold text-white flex-shrink-0 shadow-inner ${
+                              AVATAR_GRADIENTS[Math.abs(Number(user.id) || 0) % 5]
+                            }`}
+                          >
                             {(user.name || 'U').charAt(0).toUpperCase()}
                           </div>
                           <div className="min-w-0">

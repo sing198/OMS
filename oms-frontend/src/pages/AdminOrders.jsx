@@ -16,10 +16,19 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   TicketIcon,
+  DownloadIcon,
 } from '../components/Icons';
 import { API_URL, formatCurrency } from '../utils/media';
 
 const STATUS_FILTERS = ['all', 'pending', 'paid', 'shipped', 'delivered', 'cancelled'];
+
+function escapeCsvCell(value) {
+  const str = value == null ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
 
 export default function AdminOrders() {
   const [orders, setOrders] = useState([]);
@@ -134,6 +143,50 @@ export default function AdminOrders() {
     setTimeout(() => setCopiedKey((c) => (c === k ? null : c)), 1600);
   };
 
+  const handleExportCsv = () => {
+    if (!orders.length) {
+      toast.error('No orders available to export');
+      return;
+    }
+
+    const headers = [
+      'Order ID',
+      'User ID',
+      'Delivery Email',
+      'Status',
+      'Total Price (THB)',
+      'Coupon Used',
+      'Items Count',
+      'Created At',
+    ];
+
+    const rows = orders.map((order) => {
+      const itemsList = order.items || order.Items || [];
+      return [
+        order.id,
+        order.user_id,
+        order.delivery_email || '',
+        order.status || '',
+        order.total_price ?? 0,
+        order.coupon_used || '',
+        itemsList.length,
+        order.created_at ? new Date(order.created_at).toISOString() : '',
+      ];
+    });
+
+    const csvLines = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'dgkeys-orders.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${orders.length} orders to dgkeys-orders.csv`);
+  };
+
   const getStatusSelectClass = (status) => {
     if (status === 'paid' || status === 'delivered') {
       return 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25';
@@ -160,14 +213,26 @@ export default function AdminOrders() {
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setExpireModalOpen(true)}
-          className="px-4 py-2.5 bg-amber-500/12 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/30 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all inline-flex items-center gap-2 w-max cursor-pointer"
-        >
-          <RefreshIcon className="w-4 h-4" />
-          Expire Abandoned (&gt;30m)
-        </button>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading || orders.length === 0}
+            className="px-4 py-2.5 bg-white/[0.05] hover:bg-white/[0.11] text-slate-200 hover:text-white border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all inline-flex items-center gap-2 w-max cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
+          >
+            <DownloadIcon className="w-4 h-4 text-emerald-400" />
+            Export CSV
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExpireModalOpen(true)}
+            className="px-4 py-2.5 bg-amber-500/12 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-amber-500/30 rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all inline-flex items-center gap-2 w-max cursor-pointer"
+          >
+            <RefreshIcon className="w-4 h-4" />
+            Expire Abandoned (&gt;30m)
+          </button>
+        </div>
       </header>
 
       {/* KPI Metrics */}
@@ -267,11 +332,28 @@ export default function AdminOrders() {
             </thead>
             <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr>
-                  <td colSpan="5" className="p-10 text-center text-slate-500 font-semibold">
-                    Loading orders...
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-4 px-5">
+                      <div className="h-6 w-14 rounded-lg skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="space-y-2 max-w-[220px]">
+                        <div className="h-4 w-24 rounded-md skeleton-shimmer" />
+                        <div className="h-3.5 w-44 rounded-md skeleton-shimmer" />
+                      </div>
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="h-5 w-20 ml-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-7 w-28 mx-auto rounded-lg skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="h-7 w-28 ml-auto rounded-lg skeleton-shimmer" />
+                    </td>
+                  </tr>
+                ))
               ) : orders.length === 0 ? (
                 <tr>
                   <td colSpan="5" className="p-10 text-center text-slate-500 font-semibold">

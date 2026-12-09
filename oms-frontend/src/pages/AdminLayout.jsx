@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, Outlet, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import BrandLogo from '../components/BrandLogo';
+import AdminCommandPalette from '../components/AdminCommandPalette';
 import {
   BoxIcon,
   BagIcon,
@@ -10,7 +11,17 @@ import {
   ShieldCheckIcon,
   LogOutIcon,
   StoreIcon,
+  CommandIcon,
+  ChevronRightIcon,
 } from '../components/Icons';
+
+const SECTION_BREADCRUMBS = {
+  '/admin': 'Product Management',
+  '/admin/orders': 'Order Management',
+  '/admin/coupons': 'Coupon Management',
+  '/admin/users': 'User Management',
+  '/admin/logs': 'System Logs',
+};
 
 function getInitialAdminMeta() {
   const token = localStorage.getItem('token');
@@ -28,8 +39,21 @@ export default function AdminLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const [adminMeta] = useState(getInitialAdminMeta);
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const userRole = adminMeta.role;
   const adminName = adminMeta.name;
+  const currentSection = SECTION_BREADCRUMBS[location.pathname] || 'Dashboard';
+
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, []);
 
   useEffect(() => {
     const token = localStorage.getItem('token');
@@ -199,6 +223,14 @@ export default function AdminLayout() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                onClick={() => setPaletteOpen(true)}
+                className="p-2 rounded-lg bg-white/[0.05] text-slate-300 hover:text-white border border-white/[0.08]"
+                title="Quick Jump (⌘K)"
+              >
+                <CommandIcon className="w-4 h-4 text-rose-400" />
+              </button>
+              <button
+                type="button"
                 onClick={() => navigate('/products')}
                 className="p-2 rounded-lg bg-white/[0.05] text-emerald-400 border border-white/[0.08]"
                 title="Storefront"
@@ -233,10 +265,61 @@ export default function AdminLayout() {
           </div>
         </div>
 
+        {/* Desktop Slim Admin Top Bar */}
+        <header className="hidden md:flex sticky top-0 z-30 h-14 px-8 lg:px-10 bg-[#07080d]/85 backdrop-blur-xl border-b border-white/[0.06] items-center justify-between gap-4">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs min-w-0">
+            <button
+              type="button"
+              onClick={() => navigate('/admin')}
+              className="text-slate-500 hover:text-slate-200 font-semibold transition-colors cursor-pointer"
+            >
+              Admin
+            </button>
+            <ChevronRightIcon className="w-3.5 h-3.5 text-slate-600 flex-shrink-0" />
+            <span className="text-white font-bold truncate">{currentSection}</span>
+          </nav>
+
+          <div className="flex items-center gap-3 flex-shrink-0">
+            <button
+              type="button"
+              onClick={() => setPaletteOpen(true)}
+              className="group flex items-center gap-2.5 pl-3 pr-2 py-1.5 rounded-xl bg-white/[0.035] hover:bg-white/[0.07] border border-white/[0.08] hover:border-rose-500/35 text-xs text-slate-400 hover:text-white transition-all cursor-pointer"
+            >
+              <CommandIcon className="w-3.5 h-3.5 text-rose-400 group-hover:scale-105 transition-transform" />
+              <span className="font-semibold">Quick Jump</span>
+              <kbd className="ml-1 px-1.5 py-0.5 rounded-md bg-white/[0.06] border border-white/[0.1] font-mono text-[10px] font-bold text-slate-300 group-hover:text-white">
+                ⌘K
+              </kbd>
+            </button>
+
+            <span
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase tracking-wider border ${
+                userRole === 'superadmin'
+                  ? 'bg-amber-500/12 text-amber-300 border-amber-500/25'
+                  : 'bg-rose-500/12 text-rose-300 border-rose-500/25'
+              }`}
+            >
+              {userRole === 'superadmin' ? (
+                <ShieldCheckIcon className="w-3 h-3" />
+              ) : (
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-400" />
+              )}
+              {userRole === 'superadmin' ? 'Super Admin' : 'Admin'}
+            </span>
+          </div>
+        </header>
+
         <main className="flex-1 p-5 sm:p-8 lg:p-10 max-w-[1440px] w-full mx-auto animate-fadeIn">
           <Outlet />
         </main>
       </div>
+
+      <AdminCommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        userRole={userRole}
+        currentPath={location.pathname}
+      />
     </div>
   );
 }

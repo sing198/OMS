@@ -6,8 +6,17 @@ import {
   ShieldCheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  DownloadIcon,
 } from '../components/Icons';
 import { API_URL } from '../utils/media';
+
+function escapeCsvCell(value) {
+  const str = value == null ? '' : String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
 
 export default function AdminLogs() {
   const [logs, setLogs] = useState([]);
@@ -71,6 +80,36 @@ export default function AdminLogs() {
     return 'bg-sky-500/12 text-sky-300 border-sky-500/25';
   };
 
+  const handleExportCsv = () => {
+    if (!filteredLogs.length) {
+      toast.error('No audit logs available to export');
+      return;
+    }
+
+    const headers = ['Log ID', 'Timestamp', 'Admin ID', 'Admin Name', 'Action', 'Target ID', 'Details'];
+    const rows = filteredLogs.map((log) => [
+      log.id,
+      log.created_at ? new Date(log.created_at).toISOString() : '',
+      log.admin_id ?? '',
+      log.admin_name || '',
+      log.action || '',
+      log.target_id ?? '',
+      log.details || '',
+    ]);
+
+    const csvLines = [headers, ...rows].map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+    const blob = new Blob(['\uFEFF' + csvLines], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'dgkeys-audit-logs.csv';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    toast.success(`Exported ${filteredLogs.length} audit logs to dgkeys-audit-logs.csv`);
+  };
+
   return (
     <div className="space-y-8">
       {/* Header */}
@@ -91,7 +130,7 @@ export default function AdminLogs() {
           </p>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-3 w-full lg:w-auto">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-3 w-full lg:w-auto">
           <div className="flex items-center gap-1 bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]">
             {[
               { id: 'all', label: 'All' },
@@ -117,7 +156,7 @@ export default function AdminLogs() {
             ))}
           </div>
 
-          <div className="relative flex-1 sm:w-64">
+          <div className="relative flex-1 sm:w-60">
             <SearchIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -130,6 +169,16 @@ export default function AdminLogs() {
               className="w-full bg-[#0e111b] border border-white/[0.09] focus:border-rose-500/70 rounded-xl py-2.5 pl-10 pr-4 text-sm text-white placeholder-slate-500 focus:outline-none"
             />
           </div>
+
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={loading || filteredLogs.length === 0}
+            className="px-4 py-2.5 bg-white/[0.05] hover:bg-white/[0.11] text-slate-200 hover:text-white border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-xs font-extrabold uppercase tracking-wider transition-all inline-flex items-center justify-center gap-2 whitespace-nowrap cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed active:scale-[0.98]"
+          >
+            <DownloadIcon className="w-4 h-4 text-emerald-400" />
+            Export CSV
+          </button>
         </div>
       </header>
 
@@ -149,11 +198,28 @@ export default function AdminLogs() {
             </thead>
             <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr>
-                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
-                    Loading logs...
-                  </td>
-                </tr>
+                Array.from({ length: 6 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-4 w-8 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="h-4 w-32 rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="h-4 w-28 rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-5 w-24 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-4 w-10 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="h-4 w-56 max-w-full rounded-md skeleton-shimmer" />
+                    </td>
+                  </tr>
+                ))
               ) : currentItems.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">

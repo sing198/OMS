@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import toast from 'react-hot-toast';
@@ -18,29 +18,116 @@ import {
   CheckIcon,
   KeyIcon,
   TagIcon,
+  HeartIcon,
+  ShareIcon,
 } from '../components/Icons';
 import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
+import { getWishlistIds, toggleWishlistId } from '../utils/wishlist';
 
 export default function ProductDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const [game, setGame] = useState(null);
   const [quantity, setQuantity] = useState(1);
+  const [prevId, setPrevId] = useState(id);
+  const [wishlistIds, setWishlistIds] = useState(getWishlistIds);
+  const [relatedGames, setRelatedGames] = useState([]);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const copyTimerRef = useRef(null);
   const { t } = useTranslation();
 
+  if (id !== prevId) {
+    setPrevId(id);
+    setQuantity(1);
+    setGame(null);
+  }
+
   useEffect(() => {
+    const syncWishlist = () => setWishlistIds(getWishlistIds());
+    window.addEventListener('wishlistUpdated', syncWishlist);
+    window.addEventListener('storage', syncWishlist);
+    return () => {
+      window.removeEventListener('wishlistUpdated', syncWishlist);
+      window.removeEventListener('storage', syncWishlist);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+
     const fetchGame = async () => {
       try {
         const response = await axios.get(`${API_URL}/products/${id}`);
-        setGame(response.data);
+        if (active) setGame(response.data);
       } catch {
-        toast.error(t('err_game_not_found'));
-        navigate('/products');
+        if (active) {
+          toast.error(t('err_game_not_found'));
+          navigate('/products');
+        }
       }
     };
 
     fetchGame();
+    return () => {
+      active = false;
+    };
   }, [id, navigate, t]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchRelated = async () => {
+      try {
+        const response = await axios.get(`${API_URL}/products?limit=6`);
+        if (!active) return;
+        const list = Array.isArray(response.data?.data) ? response.data.data : [];
+        setRelatedGames(list);
+      } catch {
+        if (active) setRelatedGames([]);
+      }
+    };
+
+    fetchRelated();
+    return () => {
+      active = false;
+    };
+  }, [id]);
+
+  const handleToggleWishlist = (targetGame, e) => {
+    if (e) e.stopPropagation();
+    if (!targetGame) return;
+    const { wishlisted } = toggleWishlistId(targetGame.id);
+    if (wishlisted) {
+      toast.success(t('wishlist_added', { name: targetGame.name }));
+    } else {
+      toast(t('wishlist_removed', { name: targetGame.name }));
+    }
+  };
+
+  const handleShareLink = async () => {
+    const url = window.location.href;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        const textarea = document.createElement('textarea');
+        textarea.value = url;
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        document.execCommand('copy');
+        document.body.removeChild(textarea);
+      }
+      toast.success(t('link_copied'));
+      setLinkCopied(true);
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = setTimeout(() => setLinkCopied(false), 1800);
+    } catch {
+      toast.error('Failed to copy link');
+    }
+  };
 
   const addQuantityToCart = (qty, silent = false) => {
     let cart = JSON.parse(localStorage.getItem('cart')) || [];
@@ -109,6 +196,10 @@ export default function ProductDetail() {
   const savings = (Number(game.price) || 0) - currentPrice;
   const coverUrl = resolveImageUrl(game.image_url);
   const outOfStock = game.stock_quantity <= 0;
+  const isGameWishlisted = wishlistIds.includes(Number(game.id));
+  const visibleRelated = relatedGames
+    .filter((item) => Number(item.id) !== Number(game.id))
+    .slice(0, 4);
 
   return (
     <div className="min-h-screen bg-[#07080d] text-slate-200 pb-20 relative overflow-x-clip">
@@ -181,28 +272,70 @@ export default function ProductDetail() {
             {/* Right: Glassmorphic Buy Box */}
             <div className="md:col-span-7 lg:col-span-8">
               <div className="glass-panel rounded-3xl p-6 sm:p-8 lg:p-9">
-                {/* Badges Row */}
-                <div className="flex flex-wrap items-center gap-2.5 mb-4">
-                  <PlatformBadge platform={game.platform || 'Steam'} />
-                  {game.category?.name && (
-                    <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-white/[0.05] text-slate-300 border border-white/[0.08]">
-                      {game.category.name}
-                    </span>
-                  )}
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border ${
-                      !outOfStock
-                        ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
-                        : 'bg-rose-500/12 text-rose-400 border-rose-500/25'
-                    }`}
-                  >
+                {/* Buy Box Header: Badges + Wishlist & Share Actions */}
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <PlatformBadge platform={game.platform || 'Steam'} />
+                    {game.category?.name && (
+                      <span className="text-[11px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-white/[0.05] text-slate-300 border border-white/[0.08]">
+                        {game.category.name}
+                      </span>
+                    )}
                     <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        !outOfStock ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold border ${
+                        !outOfStock
+                          ? 'bg-emerald-500/12 text-emerald-300 border-emerald-500/25'
+                          : 'bg-rose-500/12 text-rose-400 border-rose-500/25'
                       }`}
-                    />
-                    {!outOfStock ? t('in_stock', { count: game.stock_quantity }) : t('out_of_stock')}
-                  </span>
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          !outOfStock ? 'bg-emerald-400 animate-pulse' : 'bg-rose-500'
+                        }`}
+                      />
+                      {!outOfStock ? t('in_stock', { count: game.stock_quantity }) : t('out_of_stock')}
+                    </span>
+                  </div>
+
+                  {/* Quick Wishlist & Share Controls */}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) => handleToggleWishlist(game, e)}
+                      aria-pressed={isGameWishlisted}
+                      aria-label={t('wishlist')}
+                      title={t('wishlist')}
+                      className={`h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                        isGameWishlisted
+                          ? 'bg-rose-500/15 border-rose-500/45 text-rose-300 hover:bg-rose-500/25 shadow-[0_0_16px_rgba(244,63,94,0.2)]'
+                          : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.09] hover:border-rose-500/35 text-slate-300 hover:text-rose-300'
+                      }`}
+                    >
+                      <HeartIcon className="w-4 h-4" filled={isGameWishlisted} />
+                      <span className="hidden sm:inline">{t('wishlist')}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleShareLink}
+                      aria-label={t('share_link')}
+                      title={t('share_link')}
+                      className={`h-9 px-3 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                        linkCopied
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.09] hover:border-white/[0.2] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {linkCopied ? (
+                        <CheckIcon className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <ShareIcon className="w-4 h-4" />
+                      )}
+                      <span className="hidden sm:inline">
+                        {linkCopied ? t('copied') : t('share_link')}
+                      </span>
+                    </button>
+                  </div>
                 </div>
 
                 {/* Title */}
@@ -385,6 +518,116 @@ export default function ProductDetail() {
               </ol>
             </div>
           </div>
+
+          {/* MORE GAMES TO EXPLORE SHELF */}
+          {visibleRelated.length > 0 && (
+            <section className="mt-14 pt-10 border-t border-white/[0.07]">
+              <div className="flex flex-wrap items-center justify-between gap-3 mb-6">
+                <h2 className="text-xl sm:text-2xl font-display font-bold text-white tracking-tight flex items-center gap-2.5">
+                  <span className="w-1.5 h-6 rounded-full bg-rose-500" />
+                  {t('related_games')}
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => navigate('/products')}
+                  className="text-xs font-bold text-slate-400 hover:text-white bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] px-3.5 py-2 rounded-xl transition-all inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  {t('shop_now')}
+                  <ArrowRightIcon className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 sm:gap-5">
+                {visibleRelated.map((item) => {
+                  const itemDiscount = item.discount_percent || 0;
+                  const itemNet = getNetPrice(item.price, itemDiscount);
+                  const itemOutOfStock = (item.stock_quantity || 0) <= 0;
+                  const itemWishlisted = wishlistIds.includes(Number(item.id));
+
+                  return (
+                    <article
+                      key={item.id}
+                      onClick={() => navigate(`/product/${item.id}`)}
+                      className="glass-card card-shine rounded-2xl group flex flex-col overflow-hidden transition-all duration-300 hover:-translate-y-1.5 hover:border-rose-500/35 hover:shadow-[0_20px_45px_-16px_rgba(244,63,94,0.3)] cursor-pointer"
+                    >
+                      <div className="w-full aspect-[3/4] relative overflow-hidden bg-[#0a0c14]">
+                        <img
+                          src={resolveImageUrl(item.image_url)}
+                          alt={item.name}
+                          loading="lazy"
+                          onError={handleImageError}
+                          className={`w-full h-full object-cover transition-transform duration-500 ${
+                            itemOutOfStock ? 'grayscale opacity-60' : 'group-hover:scale-105'
+                          }`}
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-[#0e111b] via-transparent to-black/20 pointer-events-none" />
+
+                        {itemDiscount > 0 && (
+                          <div className="absolute top-3 left-3 bg-gradient-to-r from-rose-600 to-pink-600 text-white text-[11px] font-extrabold tabular-nums px-2.5 py-1 rounded-lg shadow-lg ring-1 ring-white/20 z-10 inline-flex items-center gap-1">
+                            <TagIcon className="w-3 h-3" />-{itemDiscount}%
+                          </div>
+                        )}
+
+                        <button
+                          type="button"
+                          onClick={(e) => handleToggleWishlist(item, e)}
+                          aria-pressed={itemWishlisted}
+                          aria-label={t('wishlist')}
+                          className={`absolute top-3 right-3 z-30 w-8 h-8 rounded-full backdrop-blur-md border flex items-center justify-center transition-all cursor-pointer active:scale-90 ${
+                            itemWishlisted
+                              ? 'bg-rose-500/90 border-rose-300/50 text-white shadow-[0_6px_18px_rgba(244,63,94,0.55)]'
+                              : 'bg-black/55 hover:bg-black/80 border-white/15 hover:border-rose-400/50 text-slate-200 hover:text-rose-300'
+                          }`}
+                        >
+                          <HeartIcon className="w-4 h-4" filled={itemWishlisted} />
+                        </button>
+
+                        {itemOutOfStock && (
+                          <div className="absolute inset-0 bg-black/65 backdrop-blur-[2px] flex items-center justify-center z-20">
+                            <span className="bg-[#090b12]/95 text-rose-400 text-[10px] font-extrabold px-3 py-1 rounded-full border border-rose-500/35 tracking-wider uppercase">
+                              {t('out_of_stock')}
+                            </span>
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="p-3.5 sm:p-4 flex flex-col flex-grow bg-gradient-to-b from-[#111523]/95 to-[#0d101b]">
+                        <div className="mb-2">
+                          <PlatformBadge platform={item.platform || 'Steam'} compact />
+                        </div>
+
+                        <h3
+                          className="text-sm font-bold text-white line-clamp-1 group-hover:text-rose-400 transition-colors mb-3"
+                          title={item.name}
+                        >
+                          {item.name}
+                        </h3>
+
+                        <div className="mt-auto pt-2.5 border-t border-white/[0.06] flex items-end justify-between gap-2">
+                          <div className="flex flex-col min-w-0">
+                            {itemDiscount > 0 ? (
+                              <span className="text-slate-500 text-[11px] line-through leading-none mb-1 tabular-nums">
+                                {formatCurrency(item.price)}
+                              </span>
+                            ) : (
+                              <div className="h-3.5" />
+                            )}
+                            <span className="text-base font-display font-bold text-white leading-none tabular-nums">
+                              {formatCurrency(itemNet)}
+                            </span>
+                          </div>
+
+                          <span className="w-7 h-7 rounded-lg bg-white/[0.05] group-hover:bg-rose-600 border border-white/[0.08] group-hover:border-rose-500 text-slate-400 group-hover:text-white flex items-center justify-center transition-all flex-shrink-0">
+                            <ArrowRightIcon className="w-3.5 h-3.5" />
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </section>
+          )}
         </div>
       </main>
     </div>

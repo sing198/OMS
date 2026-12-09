@@ -110,25 +110,39 @@ export default function Register() {
             {[
               {
                 icon: <ZapIcon className="w-4 h-4 text-emerald-400" />,
+                iconBox: 'bg-emerald-500/12 border-emerald-500/25',
+                hoverAccent: 'hover:border-emerald-400/35 hover:shadow-[0_18px_40px_-18px_rgba(16,185,129,0.3)]',
+                topLine: 'via-emerald-400/45',
                 title: t('trust_instant_title'),
                 desc: t('trust_instant_desc'),
               },
               {
                 icon: <ShieldCheckIcon className="w-4 h-4 text-sky-400" />,
+                iconBox: 'bg-sky-500/12 border-sky-500/25',
+                hoverAccent: 'hover:border-sky-400/35 hover:shadow-[0_18px_40px_-18px_rgba(56,189,248,0.28)]',
+                topLine: 'via-sky-400/45',
                 title: t('trust_verified_title'),
                 desc: t('trust_verified_desc'),
               },
               {
                 icon: <GamepadIcon className="w-4 h-4 text-rose-400" />,
+                iconBox: 'bg-rose-500/12 border-rose-500/25',
+                hoverAccent: 'hover:border-rose-400/35 hover:shadow-[0_18px_40px_-18px_rgba(244,63,94,0.28)]',
+                topLine: 'via-rose-400/45',
                 title: t('trust_stock_title'),
                 desc: t('trust_stock_desc'),
               },
             ].map((item, idx) => (
               <div
                 key={idx}
-                className="glass-card rounded-2xl p-4 flex items-center gap-3.5"
+                className={`glass-card card-shine rounded-2xl p-4 flex items-center gap-3.5 relative border border-white/[0.08] hover:-translate-y-0.5 transition-all duration-300 group/feat ${item.hoverAccent}`}
               >
-                <div className="w-10 h-10 rounded-xl bg-white/[0.04] border border-white/[0.08] flex items-center justify-center flex-shrink-0">
+                <div
+                  className={`absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent ${item.topLine} to-transparent opacity-0 group-hover/feat:opacity-100 transition-opacity pointer-events-none`}
+                />
+                <div
+                  className={`w-10 h-10 rounded-xl border flex items-center justify-center flex-shrink-0 group-hover/feat:scale-105 transition-transform duration-300 ${item.iconBox}`}
+                >
                   {item.icon}
                 </div>
                 <div>
@@ -142,7 +156,8 @@ export default function Register() {
 
         {/* Right Register Card */}
         <div className="lg:col-span-6 w-full max-w-md mx-auto">
-          <div className="glass-panel rounded-3xl p-7 sm:p-9 relative">
+          <div className="glass-panel rounded-3xl p-7 sm:p-9 relative overflow-hidden border border-white/[0.09] shadow-[0_28px_70px_-24px_rgba(0,0,0,0.85)]">
+            <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent pointer-events-none" />
             <div className="flex items-center justify-between mb-6">
               <div className="lg:hidden">
                 <BrandLogo size="sm" onClick={() => navigate('/products')} />
@@ -156,7 +171,7 @@ export default function Register() {
                 <button
                   type="button"
                   onClick={() => changeLanguage('en')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
                     i18n.language === 'en' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -165,7 +180,7 @@ export default function Register() {
                 <button
                   type="button"
                   onClick={() => changeLanguage('th')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 ${
                     i18n.language === 'th' ? 'bg-emerald-500 text-slate-950' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -190,14 +205,14 @@ export default function Register() {
                   Username
                 </label>
                 <div className="relative group">
-                  <UserIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <UserIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="text"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     required
                     placeholder="e.g. ProGamer99"
-                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] focus:bg-[#0c0f19] border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/80 focus:ring-4 focus:ring-emerald-500/15 transition-all"
                   />
                 </div>
               </div>
@@ -208,14 +223,14 @@ export default function Register() {
                   Email
                 </label>
                 <div className="relative group">
-                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
                     placeholder="gamer@example.com"
-                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] focus:bg-[#0c0f19] border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/80 focus:ring-4 focus:ring-emerald-500/15 transition-all"
                   />
                 </div>
               </div>
@@ -226,19 +241,19 @@ export default function Register() {
                   Password
                 </label>
                 <div className="relative group">
-                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-11 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/70 focus:ring-4 focus:ring-emerald-500/10 transition-all"
+                    className="w-full pl-10 pr-11 py-3 bg-[#090b12] focus:bg-[#0c0f19] border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-emerald-500/80 focus:ring-4 focus:ring-emerald-500/15 transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white transition-colors cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/70 transition-colors cursor-pointer"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
@@ -269,19 +284,19 @@ export default function Register() {
                   Confirm Password
                 </label>
                 <div className="relative group">
-                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-emerald-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     required
                     placeholder="••••••••"
-                    className={`w-full pl-10 pr-10 py-3 bg-[#090b12] border rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-4 transition-all ${
+                    className={`w-full pl-10 pr-10 py-3 bg-[#090b12] focus:bg-[#0c0f19] border rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:ring-4 transition-all ${
                       passwordsMismatch
-                        ? 'border-rose-500/70 focus:border-rose-500 focus:ring-rose-500/10'
+                        ? 'border-rose-500/75 focus:border-rose-500 focus:ring-rose-500/15'
                         : passwordsMatch
-                        ? 'border-emerald-500/60 focus:border-emerald-500 focus:ring-emerald-500/10'
-                        : 'border-white/[0.09] hover:border-white/[0.16] focus:border-emerald-500/70 focus:ring-emerald-500/10'
+                        ? 'border-emerald-500/65 focus:border-emerald-500 focus:ring-emerald-500/15'
+                        : 'border-white/[0.09] hover:border-white/[0.18] focus:border-emerald-500/80 focus:ring-emerald-500/15'
                     }`}
                   />
                   {passwordsMatch && (
@@ -299,7 +314,7 @@ export default function Register() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 py-3.5 px-4 rounded-xl font-extrabold text-sm tracking-wide transition-all shadow-[0_12px_30px_-8px_rgba(16,185,129,0.5)] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full mt-3 bg-gradient-to-r from-emerald-500 to-teal-500 hover:from-emerald-400 hover:to-teal-400 text-slate-950 py-3.5 px-4 rounded-xl font-extrabold text-sm tracking-wide transition-all shadow-[0_12px_30px_-8px_rgba(16,185,129,0.5)] hover:shadow-[0_14px_34px_-6px_rgba(16,185,129,0.65)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c0f19] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {submitting ? 'Creating Account...' : 'Create Account'}
                 <ArrowRightIcon className="w-4 h-4" />

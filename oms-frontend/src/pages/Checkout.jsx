@@ -15,8 +15,28 @@ import {
   ShieldCheckIcon,
   AlertTriangleIcon,
   XIcon,
+  SparklesIcon,
+  TagIcon,
 } from '../components/Icons';
 import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
+
+const VAULT_STAGES = [
+  {
+    step: 1,
+    title: '1. Locking Stock (Row Lock)',
+    desc: 'Reserving inventory with atomic database row lock',
+  },
+  {
+    step: 2,
+    title: '2. Confirming Payment',
+    desc: 'Verifying simulated PromptPay transaction',
+  },
+  {
+    step: 3,
+    title: '3. Unlocking Web Key Vault',
+    desc: 'Issuing digital activation keys into My Orders & Keys',
+  },
+];
 
 export default function Checkout() {
   const [cartItems] = useState(() => {
@@ -28,6 +48,7 @@ export default function Checkout() {
     }
   });
   const [submitting, setSubmitting] = useState(false);
+  const [processingStage, setProcessingStage] = useState(0);
   const [paymentMode, setPaymentMode] = useState('instant'); // 'instant' | 'later'
   const [couponCode, setCouponCode] = useState('');
   const [appliedCoupon, setAppliedCoupon] = useState('');
@@ -46,10 +67,17 @@ export default function Checkout() {
     }
   }, [navigate, cartItems]);
 
+  const originalSubtotal = cartItems.reduce(
+    (sum, item) => sum + (Number(item.price) || 0) * item.cartQuantity,
+    0
+  );
+
   const totalPrice = cartItems.reduce((sum, item) => {
     const net = getNetPrice(item.price, item.discount_percent);
     return sum + net * item.cartQuantity;
   }, 0);
+
+  const storeSavings = Math.max(0, originalSubtotal - totalPrice);
 
   const applyCoupon = async () => {
     if (!couponCode.trim() || applyingCoupon) return;
@@ -76,7 +104,9 @@ export default function Checkout() {
     setDiscountPercent(0);
   };
 
-  const finalTotal = totalPrice - totalPrice * (discountPercent / 100);
+  const couponSavings = totalPrice * (discountPercent / 100);
+  const finalTotal = Math.max(0, totalPrice - couponSavings);
+  const totalSavings = storeSavings + couponSavings;
 
   const confirmPayment = async (e) => {
     e.preventDefault();
@@ -90,6 +120,7 @@ export default function Checkout() {
     }
 
     setSubmitting(true);
+    setProcessingStage(1);
     const loadingToast = toast.loading(t('creating_order'));
 
     try {
@@ -121,12 +152,15 @@ export default function Checkout() {
       window.dispatchEvent(new Event('cartUpdated'));
 
       if (paymentMode === 'instant' && createdOrderId) {
+        setProcessingStage(2);
         try {
           await axios.post(
             `${API_URL}/orders/${createdOrderId}/pay`,
             {},
             { headers: { Authorization: `Bearer ${token}` } }
           );
+          setProcessingStage(3);
+          await new Promise((resolve) => setTimeout(resolve, 360));
           toast.success(t('toast_order_paid_keys'), {
             id: loadingToast,
             duration: 5000,
@@ -150,6 +184,8 @@ export default function Checkout() {
           }
         }
       } else {
+        setProcessingStage(3);
+        await new Promise((resolve) => setTimeout(resolve, 260));
         toast.success(t('order_pending_confirmation'), { id: loadingToast, duration: 5000 });
       }
       navigate('/my-orders');
@@ -162,6 +198,7 @@ export default function Checkout() {
       );
     } finally {
       setSubmitting(false);
+      setProcessingStage(0);
     }
   };
 
@@ -226,30 +263,30 @@ export default function Checkout() {
               </div>
 
               {/* Explicit Mock-up / Demo Sandbox Disclaimer */}
-              <div className="rounded-2xl bg-amber-500/[0.08] border border-amber-500/30 p-4 flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-400 flex-shrink-0">
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-amber-500/[0.11] via-amber-500/[0.06] to-transparent border border-amber-500/35 p-4 flex items-start gap-3.5 shadow-[inset_0_1px_0_0_rgba(251,191,36,0.18)]">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/20 border border-amber-500/35 flex items-center justify-center text-amber-300 flex-shrink-0">
                   <AlertTriangleIcon className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <div className="text-xs sm:text-sm font-bold text-amber-300">
+                  <div className="text-xs sm:text-sm font-bold text-amber-200">
                     {t('demo_checkout_title')}
                   </div>
-                  <p className="text-xs text-amber-100/75 mt-1 leading-relaxed">
+                  <p className="text-xs text-amber-100/80 mt-1 leading-relaxed">
                     {t('demo_checkout_desc')}
                   </p>
                 </div>
               </div>
 
               {/* On-Site Key Vault Delivery (No email input needed) */}
-              <div className="rounded-2xl bg-emerald-500/[0.06] border border-emerald-500/20 p-4 flex items-start gap-3.5">
-                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/25 flex items-center justify-center text-emerald-400 flex-shrink-0">
+              <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-emerald-500/[0.09] via-emerald-500/[0.04] to-transparent border border-emerald-500/30 p-4 flex items-start gap-3.5 shadow-[inset_0_1px_0_0_rgba(52,211,153,0.16)]">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/20 border border-emerald-500/30 flex items-center justify-center text-emerald-300 flex-shrink-0">
                   <KeyIcon className="w-4.5 h-4.5" />
                 </div>
                 <div>
-                  <div className="text-xs sm:text-sm font-bold text-emerald-300">
+                  <div className="text-xs sm:text-sm font-bold text-emerald-200">
                     {t('vault_delivery_title')}
                   </div>
-                  <p className="text-xs text-slate-300/80 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-300/85 mt-1 leading-relaxed">
                     {t('vault_delivery_desc')}
                   </p>
                 </div>
@@ -435,8 +472,10 @@ export default function Checkout() {
 
               <ul className="space-y-4 mb-6 max-h-[340px] overflow-y-auto pr-1 custom-scrollbar">
                 {cartItems.map((item) => {
-                  const unitNet = getNetPrice(item.price, item.discount_percent);
-                  const itemTotal = unitNet * item.cartQuantity * (1 - discountPercent / 100);
+                  const discount = item.discount_percent || 0;
+                  const unitNet = getNetPrice(item.price, discount);
+                  const lineOriginal = (Number(item.price) || 0) * item.cartQuantity;
+                  const lineNet = unitNet * item.cartQuantity;
 
                   return (
                     <li key={item.id} className="flex gap-3.5 items-center">
@@ -450,13 +489,27 @@ export default function Checkout() {
                       </div>
                       <div className="flex flex-col flex-1 min-w-0">
                         <span className="text-white font-bold text-sm truncate">{item.name}</span>
-                        <span className="text-slate-500 text-xs mt-0.5 tabular-nums">
-                          {item.cartQuantity} × {formatCurrency(unitNet)}
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-slate-500 text-xs tabular-nums">
+                            {item.cartQuantity} × {formatCurrency(unitNet)}
+                          </span>
+                          {discount > 0 && (
+                            <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                              -{discount}%
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                      <div className="text-right flex-shrink-0">
+                        {discount > 0 && (
+                          <span className="text-[11px] text-slate-500 line-through block tabular-nums">
+                            {formatCurrency(lineOriginal)}
+                          </span>
+                        )}
+                        <span className="text-white font-bold text-sm whitespace-nowrap tabular-nums">
+                          {formatCurrency(lineNet)}
                         </span>
                       </div>
-                      <span className="text-white font-bold text-sm whitespace-nowrap tabular-nums">
-                        {formatCurrency(itemTotal)}
-                      </span>
                     </li>
                   );
                 })}
@@ -465,28 +518,57 @@ export default function Checkout() {
               <div className="border-t border-white/[0.07] pt-4 space-y-2.5 text-sm mb-4">
                 <div className="flex justify-between items-center">
                   <span className="text-slate-400">{t('subtotal')}</span>
-                  <span className="text-slate-200 font-bold tabular-nums">{formatCurrency(totalPrice)}</span>
+                  <span className="text-slate-200 font-bold tabular-nums">
+                    {formatCurrency(originalSubtotal)}
+                  </span>
                 </div>
+
+                {storeSavings > 0 && (
+                  <div className="flex justify-between items-center text-emerald-400">
+                    <span className="font-semibold inline-flex items-center gap-1.5">
+                      <TagIcon className="w-3.5 h-3.5" />
+                      Store Discounts
+                    </span>
+                    <span className="font-bold tabular-nums">
+                      -{formatCurrency(storeSavings)}
+                    </span>
+                  </div>
+                )}
 
                 {discountPercent > 0 && (
                   <div className="flex justify-between items-center text-emerald-400">
-                    <span className="font-semibold">
-                      Coupon ({appliedCoupon} • -{discountPercent}%)
+                    <span className="font-semibold inline-flex items-center gap-1.5">
+                      <TicketIcon className="w-3.5 h-3.5" />
+                      Promo ({appliedCoupon} • -{discountPercent}%)
                     </span>
                     <span className="font-bold tabular-nums">
-                      -{formatCurrency(totalPrice - finalTotal)}
+                      -{formatCurrency(couponSavings)}
                     </span>
                   </div>
                 )}
               </div>
 
-              <div className="border-t border-white/[0.08] pt-5 flex justify-between items-baseline">
-                <span className="text-slate-400 font-bold uppercase tracking-widest text-xs">
-                  {t('total')}
-                </span>
-                <span className="text-3xl font-display font-bold text-white tabular-nums">
-                  {formatCurrency(finalTotal)}
-                </span>
+              <div className="border-t border-white/[0.08] pt-5 space-y-3">
+                <div className="flex justify-between items-baseline">
+                  <span className="text-slate-400 font-bold uppercase tracking-widest text-xs">
+                    {t('total')}
+                  </span>
+                  <span className="text-3xl font-display font-bold text-white tabular-nums">
+                    {formatCurrency(finalTotal)}
+                  </span>
+                </div>
+
+                {totalSavings > 0 && (
+                  <div className="flex items-center justify-between gap-2 bg-emerald-500/12 border border-emerald-500/30 text-emerald-300 rounded-xl px-3.5 py-2 text-xs font-bold">
+                    <span className="inline-flex items-center gap-1.5">
+                      <SparklesIcon className="w-3.5 h-3.5 text-emerald-400" />
+                      {t('you_save')}
+                    </span>
+                    <span className="tabular-nums text-emerald-200">
+                      {formatCurrency(totalSavings)}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="mt-6 pt-5 border-t border-white/[0.06] flex items-center gap-2.5 text-xs text-slate-400">
@@ -497,6 +579,97 @@ export default function Checkout() {
           </aside>
         </div>
       </main>
+
+      {/* Interactive Vault Processing Overlay */}
+      {submitting && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('processing_vault')}
+          className="fixed inset-0 z-50 bg-[#05060b]/80 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn"
+        >
+          <div className="glass-panel animate-scaleIn rounded-3xl p-7 sm:p-8 max-w-md w-full border border-emerald-500/25 relative overflow-hidden shadow-[0_30px_80px_-20px_rgba(0,0,0,0.9),0_0_50px_-20px_rgba(16,185,129,0.35)]">
+            <div className="absolute -top-20 left-1/2 -translate-x-1/2 w-64 h-40 bg-emerald-500/20 blur-3xl rounded-full pointer-events-none" />
+            <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-emerald-400/60 to-transparent" />
+
+            <div className="relative text-center mb-6">
+              <div className="w-14 h-14 mx-auto mb-4 rounded-2xl bg-emerald-500/15 border border-emerald-500/35 flex items-center justify-center text-emerald-300 shadow-[0_0_30px_-6px_rgba(16,185,129,0.6)] relative">
+                <span className="absolute inset-0 rounded-2xl border border-emerald-400/50 animate-ping opacity-30" />
+                <KeyIcon className="w-6 h-6" />
+              </div>
+              <h2 className="text-lg sm:text-xl font-display font-bold text-white tracking-tight">
+                {t('processing_vault')}
+              </h2>
+              <p className="text-xs text-slate-400 mt-1.5">
+                Please keep this window open while we complete your transaction.
+              </p>
+            </div>
+
+            <div className="relative space-y-3 mb-6">
+              {VAULT_STAGES.map((stage) => {
+                const isDone = processingStage > stage.step;
+                const isActive = processingStage === stage.step;
+
+                return (
+                  <div
+                    key={stage.step}
+                    className={`rounded-2xl px-4 py-3 border transition-all flex items-center gap-3.5 ${
+                      isDone
+                        ? 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200'
+                        : isActive
+                        ? 'bg-white/[0.06] border-emerald-400/55 text-white shadow-[0_0_24px_-10px_rgba(16,185,129,0.5)]'
+                        : 'bg-white/[0.02] border-white/[0.06] text-slate-500'
+                    }`}
+                  >
+                    <div
+                      className={`w-7 h-7 rounded-xl flex items-center justify-center flex-shrink-0 text-xs font-extrabold border transition-all ${
+                        isDone
+                          ? 'bg-emerald-500 border-emerald-400 text-slate-950'
+                          : isActive
+                          ? 'bg-emerald-500/20 border-emerald-400 text-emerald-300'
+                          : 'bg-white/[0.04] border-white/[0.08] text-slate-500'
+                      }`}
+                    >
+                      {isDone ? (
+                        <CheckIcon className="w-3.5 h-3.5" />
+                      ) : isActive ? (
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse" />
+                      ) : (
+                        stage.step
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs sm:text-sm font-bold leading-tight">
+                        {stage.title}
+                      </div>
+                      <div
+                        className={`text-[11px] mt-0.5 truncate ${
+                          isDone
+                            ? 'text-emerald-300/80'
+                            : isActive
+                            ? 'text-slate-300'
+                            : 'text-slate-600'
+                        }`}
+                      >
+                        {stage.desc}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="h-1.5 w-full rounded-full bg-white/[0.07] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-emerald-500 via-teal-400 to-cyan-300 transition-all duration-500 ease-out"
+                style={{
+                  width: `${Math.min(100, Math.max(20, (processingStage / 3) * 100))}%`,
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

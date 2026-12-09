@@ -63,6 +63,17 @@ export default function AdminCoupons() {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
   };
 
+  const handleGenerateCode = () => {
+    const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const year = String(new Date().getFullYear()).slice(-2);
+    let suffix = '';
+    for (let i = 0; i < 4; i += 1) {
+      suffix += alphabet[Math.floor(Math.random() * alphabet.length)];
+    }
+    const generated = `DGK${year}-${suffix}`;
+    setFormData((prev) => ({ ...prev, code: generated }));
+  };
+
   const handleEditClick = (coupon) => {
     setIsEditing(true);
     setFormData({
@@ -196,23 +207,34 @@ export default function AdminCoupons() {
               {isEditing ? `Edit Coupon #${formData.id}` : 'Create Promo Coupon'}
             </h3>
 
-            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div>
+            <form onSubmit={handleSubmit} className="grid grid-cols-1 sm:grid-cols-12 gap-5">
+              <div className="sm:col-span-8">
                 <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
                   Coupon Code
                 </label>
-                <input
-                  type="text"
-                  name="code"
-                  value={formData.code}
-                  onChange={handleChange}
-                  required
-                  placeholder="e.g. SUMMER50"
-                  className="w-full px-4 py-3 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm font-mono uppercase tracking-wider text-white placeholder-slate-600 focus:outline-none"
-                />
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    name="code"
+                    value={formData.code}
+                    onChange={handleChange}
+                    required
+                    placeholder="e.g. DGK26-X7K9"
+                    className="flex-1 min-w-0 px-4 py-3 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm font-mono uppercase tracking-wider text-white placeholder-slate-600 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleGenerateCode}
+                    title="Generate promo code"
+                    className="px-3.5 py-3 bg-rose-500/12 hover:bg-rose-500/22 text-rose-300 hover:text-white border border-rose-500/25 hover:border-rose-500/45 rounded-xl text-xs font-bold transition-all inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer active:scale-[0.98]"
+                  >
+                    <SparklesIcon className="w-3.5 h-3.5" />
+                    Generate
+                  </button>
+                </div>
               </div>
 
-              <div>
+              <div className="sm:col-span-4">
                 <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
                   Discount (%)
                 </label>
@@ -230,7 +252,7 @@ export default function AdminCoupons() {
                 />
               </div>
 
-              <div className="sm:col-span-2 flex gap-3 pt-1">
+              <div className="sm:col-span-12 flex gap-3 pt-1">
                 <button
                   type="submit"
                   disabled={submitting}
@@ -307,11 +329,25 @@ export default function AdminCoupons() {
             </thead>
             <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr>
-                  <td colSpan="4" className="p-10 text-center text-slate-500 font-semibold">
-                    Loading coupons...
-                  </td>
-                </tr>
+                Array.from({ length: 4 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-4 w-8 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="h-7 w-36 rounded-lg skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-6 w-20 mx-auto rounded-full skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex justify-end gap-2">
+                        <div className="h-7 w-14 rounded-lg skeleton-shimmer" />
+                        <div className="h-7 w-16 rounded-lg skeleton-shimmer" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : coupons.length === 0 ? (
                 <tr>
                   <td colSpan="4" className="p-10 text-center text-slate-500 font-semibold">

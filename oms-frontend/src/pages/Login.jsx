@@ -95,38 +95,40 @@ export default function Login() {
           </div>
 
           {/* Floating Digital Key Vault Preview */}
-          <div className="glass-panel rounded-2xl p-5 relative overflow-hidden border border-white/[0.09]">
-            <div className="absolute -right-12 -top-12 w-40 h-40 bg-rose-500/20 blur-3xl rounded-full pointer-events-none" />
-            <div className="flex items-center justify-between mb-4">
+          <div className="glass-panel card-shine rounded-2xl p-5 relative overflow-hidden border border-white/[0.1] hover:border-emerald-400/35 hover:-translate-y-1 hover:shadow-[0_24px_60px_-20px_rgba(16,185,129,0.28)] transition-all duration-300 group/vault">
+            <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-emerald-400/45 to-transparent opacity-60 group-hover/vault:opacity-100 transition-opacity pointer-events-none" />
+            <div className="absolute -right-12 -top-12 w-44 h-44 bg-rose-500/20 group-hover/vault:bg-emerald-500/20 blur-3xl rounded-full transition-colors duration-500 pointer-events-none" />
+            <div className="absolute -left-10 -bottom-14 w-40 h-40 bg-emerald-500/12 blur-3xl rounded-full pointer-events-none" />
+            <div className="relative flex items-center justify-between mb-4">
               <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
                 <span className="text-[11px] font-bold uppercase tracking-widest text-emerald-300">
                   Instant Key Vault
                 </span>
               </div>
               <PlatformBadge platform="Steam" compact />
             </div>
-            <div className="bg-[#07080d]/90 border border-emerald-500/25 rounded-xl px-4 py-3 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <KeyIcon className="w-4 h-4 text-emerald-400" />
-                <code className="font-mono text-sm font-bold text-emerald-300 tracking-wider">
+            <div className="relative bg-[#07080d]/90 border border-emerald-500/25 group-hover/vault:border-emerald-400/45 group-hover/vault:shadow-[0_0_24px_-10px_rgba(16,185,129,0.5)] rounded-xl px-4 py-3 flex items-center justify-between transition-all duration-300">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <KeyIcon className="w-4 h-4 text-emerald-400 flex-shrink-0" />
+                <code className="font-mono text-sm font-bold text-emerald-300 tracking-wider truncate">
                   DGK-9X4A-7K2M-PL8Q-3V1N
                 </code>
               </div>
-              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300">
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/25 text-emerald-300 flex-shrink-0">
                 Verified
               </span>
             </div>
-            <div className="grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-white/[0.06]">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+            <div className="relative grid grid-cols-3 gap-3 mt-4 pt-4 border-t border-white/[0.06]">
+              <div className="flex items-center gap-2 text-xs text-slate-400 group-hover/vault:text-slate-300 transition-colors">
                 <ZapIcon className="w-3.5 h-3.5 text-amber-400 flex-shrink-0" />
                 <span className="truncate font-semibold">Instant Delivery</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+              <div className="flex items-center gap-2 text-xs text-slate-400 group-hover/vault:text-slate-300 transition-colors">
                 <ShieldCheckIcon className="w-3.5 h-3.5 text-sky-400 flex-shrink-0" />
                 <span className="truncate font-semibold">Web Key Vault</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+              <div className="flex items-center gap-2 text-xs text-slate-400 group-hover/vault:text-slate-300 transition-colors">
                 <LockIcon className="w-3.5 h-3.5 text-rose-400 flex-shrink-0" />
                 <span className="truncate font-semibold">Stock Lock</span>
               </div>
@@ -136,7 +138,8 @@ export default function Login() {
 
         {/* Right Auth Card */}
         <div className="lg:col-span-6 w-full max-w-md mx-auto">
-          <div className="glass-panel rounded-3xl p-7 sm:p-9 relative">
+          <div className="glass-panel rounded-3xl p-7 sm:p-9 relative overflow-hidden border border-white/[0.09] shadow-[0_28px_70px_-24px_rgba(0,0,0,0.85)]">
+            <div className="absolute top-0 inset-x-0 h-px bg-gradient-to-r from-transparent via-rose-400/40 to-transparent pointer-events-none" />
             {/* Top Bar: Mobile Logo + Language Switcher */}
             <div className="flex items-center justify-between mb-7">
               <div className="lg:hidden">
@@ -151,7 +154,7 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => changeLanguage('en')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
                     i18n.language === 'en' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -160,7 +163,7 @@ export default function Login() {
                 <button
                   type="button"
                   onClick={() => changeLanguage('th')}
-                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-md transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 ${
                     i18n.language === 'th' ? 'bg-rose-600 text-white' : 'text-slate-400 hover:text-white'
                   }`}
                 >
@@ -185,14 +188,14 @@ export default function Login() {
                   Email
                 </label>
                 <div className="relative group">
-                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <MailIcon className="w-4 h-4 text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     required
                     placeholder="gamer@example.com"
-                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-rose-500/70 focus:ring-4 focus:ring-rose-500/10 transition-all"
+                    className="w-full pl-10 pr-4 py-3 bg-[#090b12] focus:bg-[#0c0f19] border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-rose-500/80 focus:ring-4 focus:ring-rose-500/15 transition-all"
                   />
                 </div>
               </div>
@@ -203,19 +206,19 @@ export default function Login() {
                   Password
                 </label>
                 <div className="relative group">
-                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2" />
+                  <LockIcon className="w-4 h-4 text-slate-500 group-focus-within:text-rose-400 transition-colors absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
                     type={showPassword ? 'text' : 'password'}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     required
                     placeholder="••••••••"
-                    className="w-full pl-10 pr-11 py-3 bg-[#090b12] border border-white/[0.09] hover:border-white/[0.16] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-rose-500/70 focus:ring-4 focus:ring-rose-500/10 transition-all"
+                    className="w-full pl-10 pr-11 py-3 bg-[#090b12] focus:bg-[#0c0f19] border border-white/[0.09] hover:border-white/[0.18] rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none focus:border-rose-500/80 focus:ring-4 focus:ring-rose-500/15 transition-all"
                   />
                   <button
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white transition-colors cursor-pointer"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-500 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/70 transition-colors cursor-pointer"
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
                   >
                     {showPassword ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
@@ -227,7 +230,7 @@ export default function Login() {
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full mt-2 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white py-3.5 px-4 rounded-xl font-bold text-sm tracking-wide transition-all shadow-[0_12px_30px_-8px_rgba(244,63,94,0.55)] hover:shadow-[0_14px_34px_-6px_rgba(244,63,94,0.7)] active:scale-[0.99] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full mt-2 bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white py-3.5 px-4 rounded-xl font-bold text-sm tracking-wide transition-all shadow-[0_12px_30px_-8px_rgba(244,63,94,0.55)] hover:shadow-[0_14px_34px_-6px_rgba(244,63,94,0.7)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0c0f19] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 {submitting ? 'Signing in...' : t('login')}
                 <ArrowRightIcon className="w-4 h-4" />
@@ -250,7 +253,7 @@ export default function Login() {
             <button
               type="button"
               onClick={() => navigate('/products')}
-              className="w-full py-3 px-4 bg-white/[0.03] hover:bg-white/[0.07] text-slate-200 hover:text-white border border-white/[0.09] hover:border-white/[0.16] rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full py-3 px-4 bg-white/[0.03] hover:bg-white/[0.07] text-slate-200 hover:text-white border border-white/[0.09] hover:border-white/[0.18] rounded-xl font-semibold text-xs sm:text-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-400/60 flex items-center justify-center gap-2 cursor-pointer"
             >
               <GamepadIcon className="w-4 h-4 text-rose-400" />
               {t('browse_guest')}

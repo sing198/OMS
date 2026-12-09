@@ -13,6 +13,7 @@ import {
   AlertTriangleIcon,
   TagIcon,
   XIcon,
+  ArrowUpDownIcon,
 } from '../components/Icons';
 import { API_URL, resolveImageUrl, handleImageError, formatCurrency, getNetPrice } from '../utils/media';
 
@@ -34,12 +35,14 @@ export default function AdminDashboard() {
   const [isEditing, setIsEditing] = useState(false);
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [isDragOver, setIsDragOver] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  // Table Filters
+  // Table Filters & Sorting
   const [searchQuery, setSearchQuery] = useState('');
   const [platformFilter, setPlatformFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [sortConfig, setSortConfig] = useState({ key: null, direction: 'asc' });
 
   // Confirm Modal State
   const [statusModal, setStatusModal] = useState(null); // { id, name, action: 'activate' | 'deactivate' }
@@ -76,7 +79,7 @@ export default function AdminDashboard() {
   }, [products]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter((p) => {
+    const filtered = products.filter((p) => {
       if (searchQuery.trim() && !p.name.toLowerCase().includes(searchQuery.trim().toLowerCase())) {
         return false;
       }
@@ -87,7 +90,33 @@ export default function AdminDashboard() {
       if (statusFilter === 'inactive' && p.is_active) return false;
       return true;
     });
-  }, [products, searchQuery, platformFilter, statusFilter]);
+
+    if (!sortConfig.key) return filtered;
+
+    const dir = sortConfig.direction === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      if (sortConfig.key === 'id') {
+        return ((Number(a.id) || 0) - (Number(b.id) || 0)) * dir;
+      }
+      if (sortConfig.key === 'price') {
+        const netA = getNetPrice(a.price, a.discount_percent || 0);
+        const netB = getNetPrice(b.price, b.discount_percent || 0);
+        return (netA - netB) * dir;
+      }
+      if (sortConfig.key === 'stock') {
+        return ((Number(a.stock_quantity) || 0) - (Number(b.stock_quantity) || 0)) * dir;
+      }
+      return 0;
+    });
+  }, [products, searchQuery, platformFilter, statusFilter, sortConfig]);
+
+  const handleSort = (key) => {
+    setSortConfig((prev) =>
+      prev.key === key
+        ? { key, direction: prev.direction === 'asc' ? 'desc' : 'asc' }
+        : { key, direction: key === 'id' ? 'asc' : 'desc' }
+    );
+  };
 
   const handleChange = (e) => {
     setFormData((prev) => ({ ...prev, [e.target.name]: e.target.value }));
@@ -125,9 +154,12 @@ export default function AdminDashboard() {
     setShowForm(true);
   };
 
-  const handleImageUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+  const uploadImageFile = async (file) => {
+    if (!file || uploadingImage) return;
+    if (!file.type?.startsWith('image/')) {
+      toast.error('กรุณาอัปโหลดไฟล์รูปภาพเท่านั้น');
+      return;
+    }
 
     const formDataUpload = new FormData();
     formDataUpload.append('image', file);
@@ -149,6 +181,38 @@ export default function AdminDashboard() {
       toast.error('อัปโหลดรูปภาพไม่สำเร็จ', { id: toastId });
     } finally {
       setUploadingImage(false);
+    }
+  };
+
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) {
+      await uploadImageFile(file);
+    }
+  };
+
+  const handleDragOver = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!isDragOver) setIsDragOver(true);
+  };
+
+  const handleDragLeave = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!e.currentTarget.contains(e.relatedTarget)) {
+      setIsDragOver(false);
+    }
+  };
+
+  const handleDrop = async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setIsDragOver(false);
+    const file = e.dataTransfer?.files?.[0];
+    if (file) {
+      await uploadImageFile(file);
     }
   };
 
@@ -368,26 +432,50 @@ export default function AdminDashboard() {
                 <label className="block text-xs font-bold text-slate-300 mb-2 uppercase tracking-wider">
                   Cover Image URL or Upload
                 </label>
-                <div className="flex flex-col sm:flex-row gap-3">
-                  <input
-                    type="text"
-                    name="image_url"
-                    value={formData.image_url}
-                    onChange={handleChange}
-                    placeholder="https://... or upload an image file"
-                    className="flex-1 px-4 py-3 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none"
-                  />
-                  <label className="px-4 py-3 bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-bold uppercase tracking-wider rounded-xl cursor-pointer transition-colors border border-white/[0.1] inline-flex items-center justify-center gap-2 whitespace-nowrap">
-                    <UploadIcon className="w-4 h-4 text-rose-400" />
-                    {uploadingImage ? 'Uploading...' : 'Upload Image'}
+                <div
+                  onDragEnter={handleDragOver}
+                  onDragOver={handleDragOver}
+                  onDragLeave={handleDragLeave}
+                  onDrop={handleDrop}
+                  className={`rounded-2xl border-2 border-dashed p-3.5 transition-all space-y-2.5 ${
+                    isDragOver
+                      ? 'border-rose-500 bg-rose-500/10 shadow-[0_0_24px_-6px_rgba(244,63,94,0.45)]'
+                      : 'border-white/[0.1] bg-[#090b12]/70 hover:border-white/[0.18]'
+                  }`}
+                >
+                  <div className="flex flex-col sm:flex-row gap-3">
                     <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={handleImageUpload}
-                      disabled={uploadingImage}
+                      type="text"
+                      name="image_url"
+                      value={formData.image_url}
+                      onChange={handleChange}
+                      placeholder="https://... or drop an image file here"
+                      className="flex-1 px-4 py-2.5 bg-[#090b12] border border-white/[0.09] focus:border-rose-500/70 rounded-xl text-sm text-white placeholder-slate-600 focus:outline-none"
                     />
-                  </label>
+                    <label className="px-4 py-2.5 bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-bold uppercase tracking-wider rounded-xl cursor-pointer transition-colors border border-white/[0.1] inline-flex items-center justify-center gap-2 whitespace-nowrap">
+                      <UploadIcon className="w-4 h-4 text-rose-400" />
+                      {uploadingImage ? 'Uploading...' : 'Browse Image'}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleImageUpload}
+                        disabled={uploadingImage}
+                      />
+                    </label>
+                  </div>
+                  <p
+                    className={`text-[11px] font-medium flex items-center gap-1.5 transition-colors ${
+                      isDragOver ? 'text-rose-300' : 'text-slate-500'
+                    }`}
+                  >
+                    <UploadIcon className="w-3.5 h-3.5 flex-shrink-0" />
+                    {uploadingImage
+                      ? 'Uploading cover image to server...'
+                      : isDragOver
+                      ? 'Release to upload cover image'
+                      : 'Drag & drop a cover image anywhere in this box, browse from device, or paste a URL'}
+                  </p>
                 </div>
               </div>
 
@@ -531,16 +619,38 @@ export default function AdminDashboard() {
           ))}
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <select
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            className="bg-[#0e111b] border border-white/[0.09] rounded-xl px-3.5 py-2 text-xs font-bold text-slate-300 focus:outline-none focus:border-rose-500 cursor-pointer"
+        <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+          <div
+            role="group"
+            aria-label="Filter by product status"
+            className="flex items-center gap-1 bg-white/[0.03] p-1 rounded-xl border border-white/[0.07]"
           >
-            <option value="all">Status: All</option>
-            <option value="active">Active Only</option>
-            <option value="inactive">Paused Only</option>
-          </select>
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'active', label: 'Active', dot: 'bg-emerald-400' },
+              { id: 'inactive', label: 'Paused', dot: 'bg-slate-400' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setStatusFilter(tab.id)}
+                className={`flex-1 sm:flex-initial px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer inline-flex items-center justify-center gap-1.5 ${
+                  statusFilter === tab.id
+                    ? 'bg-rose-600 text-white shadow-sm'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                {tab.dot && (
+                  <span
+                    className={`w-1.5 h-1.5 rounded-full ${
+                      statusFilter === tab.id ? 'bg-white' : tab.dot
+                    }`}
+                  />
+                )}
+                {tab.label}
+              </button>
+            ))}
+          </div>
 
           <div className="relative sm:w-64">
             <SearchIcon className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -561,21 +671,123 @@ export default function AdminDashboard() {
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="bg-white/[0.025] text-slate-500 text-[11px] uppercase tracking-[0.15em] border-b border-white/[0.07]">
-                <th className="py-4 px-5 font-bold w-16 text-center">ID</th>
+                <th
+                  aria-sort={
+                    sortConfig.key === 'id'
+                      ? sortConfig.direction === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="py-4 px-5 font-bold w-20 text-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('id')}
+                    className={`inline-flex items-center justify-center gap-1 uppercase tracking-[0.15em] transition-colors cursor-pointer ${
+                      sortConfig.key === 'id' ? 'text-rose-400' : 'hover:text-white'
+                    }`}
+                  >
+                    ID
+                    <ArrowUpDownIcon className="w-3.5 h-3.5" />
+                    {sortConfig.key === 'id' && (
+                      <span className="text-[10px] leading-none">
+                        {sortConfig.direction === 'asc' ? '↑' : '↓'}
+                      </span>
+                    )}
+                  </button>
+                </th>
                 <th className="py-4 px-5 font-bold">Product</th>
-                <th className="py-4 px-5 font-bold text-right">Price</th>
-                <th className="py-4 px-5 font-bold text-center">Stock</th>
+                <th
+                  aria-sort={
+                    sortConfig.key === 'price'
+                      ? sortConfig.direction === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="py-4 px-5 font-bold text-right"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('price')}
+                    className={`inline-flex items-center justify-end gap-1 uppercase tracking-[0.15em] transition-colors cursor-pointer ${
+                      sortConfig.key === 'price' ? 'text-rose-400' : 'hover:text-white'
+                    }`}
+                  >
+                    Price
+                    <ArrowUpDownIcon className="w-3.5 h-3.5" />
+                    {sortConfig.key === 'price' && (
+                      <span className="text-[10px] leading-none">
+                        {sortConfig.direction === 'asc' ? '↑' : '↓'}
+                      </span>
+                    )}
+                  </button>
+                </th>
+                <th
+                  aria-sort={
+                    sortConfig.key === 'stock'
+                      ? sortConfig.direction === 'asc'
+                        ? 'ascending'
+                        : 'descending'
+                      : 'none'
+                  }
+                  className="py-4 px-5 font-bold text-center"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSort('stock')}
+                    className={`inline-flex items-center justify-center gap-1 uppercase tracking-[0.15em] transition-colors cursor-pointer ${
+                      sortConfig.key === 'stock' ? 'text-rose-400' : 'hover:text-white'
+                    }`}
+                  >
+                    Stock
+                    <ArrowUpDownIcon className="w-3.5 h-3.5" />
+                    {sortConfig.key === 'stock' && (
+                      <span className="text-[10px] leading-none">
+                        {sortConfig.direction === 'asc' ? '↑' : '↓'}
+                      </span>
+                    )}
+                  </button>
+                </th>
                 <th className="py-4 px-5 font-bold text-center">Status</th>
                 <th className="py-4 px-5 font-bold text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="text-sm divide-y divide-white/[0.05]">
               {loading ? (
-                <tr>
-                  <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
-                    Loading catalog...
-                  </td>
-                </tr>
+                Array.from({ length: 5 }).map((_, idx) => (
+                  <tr key={idx}>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-4 w-8 mx-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex items-center gap-3.5">
+                        <div className="w-10 h-14 rounded-lg skeleton-shimmer flex-shrink-0" />
+                        <div className="space-y-2 flex-1 max-w-[220px]">
+                          <div className="h-4 w-3/4 rounded-md skeleton-shimmer" />
+                          <div className="h-4 w-16 rounded-md skeleton-shimmer" />
+                        </div>
+                      </div>
+                    </td>
+                    <td className="py-4 px-5 text-right">
+                      <div className="h-5 w-20 ml-auto rounded-md skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-6 w-11 mx-auto rounded-lg skeleton-shimmer" />
+                      <div className="h-1.5 w-14 mx-auto mt-1.5 rounded-full skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5 text-center">
+                      <div className="h-6 w-16 mx-auto rounded-full skeleton-shimmer" />
+                    </td>
+                    <td className="py-4 px-5">
+                      <div className="flex justify-end items-center gap-2">
+                        <div className="h-7 w-14 rounded-lg skeleton-shimmer" />
+                        <div className="h-7 w-16 rounded-lg skeleton-shimmer" />
+                      </div>
+                    </td>
+                  </tr>
+                ))
               ) : filteredProducts.length === 0 ? (
                 <tr>
                   <td colSpan="6" className="p-10 text-center text-slate-500 font-semibold">
@@ -627,17 +839,51 @@ export default function AdminDashboard() {
                         </span>
                       </td>
                       <td className="py-4 px-5 text-center">
-                        <span
-                          className={`inline-flex items-center justify-center min-w-[40px] px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums border ${
-                            product.stock_quantity > 5
-                              ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
-                              : product.stock_quantity > 0
-                              ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
-                              : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
-                          }`}
-                        >
-                          {product.stock_quantity}
-                        </span>
+                        <div className="inline-flex flex-col items-center">
+                          <span
+                            className={`inline-flex items-center justify-center min-w-[40px] px-2.5 py-1 rounded-lg text-xs font-bold tabular-nums border ${
+                              product.stock_quantity > 5
+                                ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/20'
+                                : product.stock_quantity > 0
+                                ? 'bg-amber-500/10 text-amber-300 border-amber-500/20'
+                                : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
+                            }`}
+                          >
+                            {product.stock_quantity}
+                          </span>
+                          <div
+                            className={`w-14 h-1.5 mt-1.5 rounded-full overflow-hidden ${
+                              product.stock_quantity > 0 ? 'bg-white/[0.07]' : 'bg-rose-500/20'
+                            }`}
+                            title={
+                              product.stock_quantity > 5
+                                ? 'Healthy stock'
+                                : product.stock_quantity > 0
+                                ? 'Low stock'
+                                : 'Out of stock'
+                            }
+                          >
+                            <div
+                              className={`h-full rounded-full transition-all duration-300 ${
+                                product.stock_quantity > 5
+                                  ? 'bg-emerald-400'
+                                  : product.stock_quantity > 0
+                                  ? 'bg-amber-400'
+                                  : 'bg-rose-500'
+                              }`}
+                              style={{
+                                width: `${
+                                  product.stock_quantity > 0
+                                    ? Math.min(
+                                        100,
+                                        Math.max(14, Math.round((product.stock_quantity / 25) * 100))
+                                      )
+                                    : 0
+                                }%`,
+                              }}
+                            />
+                          </div>
+                        </div>
                       </td>
                       <td className="py-4 px-5 text-center">
                         <span

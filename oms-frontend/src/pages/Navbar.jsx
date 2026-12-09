@@ -1,9 +1,10 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { jwtDecode } from 'jwt-decode';
 import { useTranslation } from 'react-i18next';
 import BrandLogo from '../components/BrandLogo';
+import MiniCartDrawer from '../components/MiniCartDrawer';
 import {
   SearchIcon,
   CartIcon,
@@ -11,7 +12,9 @@ import {
   ShieldCheckIcon,
   LogOutIcon,
   XIcon,
+  HeartIcon,
 } from '../components/Icons';
+import { getWishlistIds } from '../utils/wishlist';
 
 function readCartCount() {
   try {
@@ -51,16 +54,28 @@ export default function Navbar() {
   const searchInputRef = useRef(null);
 
   const [cartCount, setCartCount] = useState(readCartCount);
+  const [wishlistCount, setWishlistCount] = useState(() => getWishlistIds().length);
+  const [cartDrawerOpen, setCartDrawerOpen] = useState(false);
   const [auth, setAuth] = useState(readAuthState);
   const urlSearch = searchParams.get('search') || '';
   const [navSearch, setNavSearch] = useState(urlSearch);
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  const [prevPathname, setPrevPathname] = useState(location.pathname);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
 
   if (urlSearch !== prevUrlSearch) {
     setPrevUrlSearch(urlSearch);
     setNavSearch(urlSearch);
   }
+
+  if (location.pathname !== prevPathname) {
+    setPrevPathname(location.pathname);
+    if (cartDrawerOpen) setCartDrawerOpen(false);
+  }
+
+  const handleCloseCartDrawer = useCallback(() => {
+    setCartDrawerOpen(false);
+  }, []);
 
   const username = auth.username;
   const role = auth.role;
@@ -74,7 +89,15 @@ export default function Navbar() {
 
   useEffect(() => {
     const handleCartUpdated = () => setCartCount(readCartCount());
+    const handleWishlistUpdated = () => setWishlistCount(getWishlistIds().length);
+    const handleStorage = () => {
+      setCartCount(readCartCount());
+      setWishlistCount(getWishlistIds().length);
+    };
+
     window.addEventListener('cartUpdated', handleCartUpdated);
+    window.addEventListener('wishlistUpdated', handleWishlistUpdated);
+    window.addEventListener('storage', handleStorage);
 
     const onKeyDown = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -86,6 +109,8 @@ export default function Navbar() {
 
     return () => {
       window.removeEventListener('cartUpdated', handleCartUpdated);
+      window.removeEventListener('wishlistUpdated', handleWishlistUpdated);
+      window.removeEventListener('storage', handleStorage);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, []);
@@ -112,9 +137,16 @@ export default function Navbar() {
 
   const isCartPage = location.pathname === '/cart';
   const isOrdersPage = location.pathname === '/my-orders';
+  const isWishlistActive = location.pathname === '/products' && searchParams.get('wishlist') === '1';
+
+  const handleCartButtonClick = () => {
+    if (isCartPage) return;
+    setCartDrawerOpen((prev) => !prev);
+  };
 
   return (
-    <header className="sticky top-0 z-50 bg-[#090b12]/80 backdrop-blur-xl border-b border-white/[0.06]">
+    <>
+      <header className="sticky top-0 z-50 bg-[#090b12]/80 backdrop-blur-xl border-b border-white/[0.06]">
       {/* Top hairline glow */}
       <div className="h-[1px] w-full bg-gradient-to-r from-transparent via-rose-500/40 to-transparent" />
 
@@ -202,16 +234,38 @@ export default function Navbar() {
 
           <div className="hidden sm:block h-6 w-px bg-white/[0.08] mx-0.5" />
 
+          {/* Wishlist Button */}
+          <button
+            type="button"
+            onClick={() => navigate('/products?wishlist=1')}
+            className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
+              isWishlistActive
+                ? 'bg-rose-500/15 border-rose-500/45 text-rose-400 shadow-[0_0_16px_rgba(244,63,94,0.22)]'
+                : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07] text-slate-300 hover:text-rose-300'
+            }`}
+            title={t('wishlist')}
+            aria-label={t('wishlist')}
+          >
+            <HeartIcon className="w-[19px] h-[19px]" filled={isWishlistActive} />
+            {wishlistCount > 0 && (
+              <span className="absolute -top-1.5 -right-1.5 bg-gradient-to-r from-rose-500 to-pink-600 text-white text-[10px] font-extrabold tabular-nums min-w-[20px] h-5 px-1.5 flex items-center justify-center rounded-full shadow-[0_0_12px_rgba(244,63,94,0.65)] ring-2 ring-[#090b12]">
+                {wishlistCount}
+              </span>
+            )}
+          </button>
+
           {/* Cart Button */}
           <button
             type="button"
-            onClick={() => navigate('/cart')}
+            onClick={handleCartButtonClick}
             className={`relative w-10 h-10 rounded-xl border flex items-center justify-center transition-all cursor-pointer ${
-              isCartPage
+              isCartPage || cartDrawerOpen
                 ? 'bg-rose-500/15 border-rose-500/40 text-rose-400'
                 : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.07] text-slate-300 hover:text-white'
             }`}
             title={t('my_cart')}
+            aria-label={t('my_cart')}
+            aria-expanded={!isCartPage ? cartDrawerOpen : undefined}
           >
             <CartIcon className="w-5 h-5" />
             {cartCount > 0 && (
@@ -319,5 +373,7 @@ export default function Navbar() {
         </div>
       )}
     </header>
+      <MiniCartDrawer open={cartDrawerOpen && !isCartPage} onClose={handleCloseCartDrawer} />
+    </>
   );
 }
